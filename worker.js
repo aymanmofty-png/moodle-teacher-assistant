@@ -1,13 +1,14 @@
 // خادم وسيط لتطبيق «بطاقات الدرس» — Cloudflare Worker
-// يستقبل طلب التطبيق ويرسله إلى Gemini بالمفتاح المحفوظ في الخادم،
-// فلا يظهر المفتاح داخل التطبيق ولا يحتاج المعلم إلى إدخاله.
-//
-// الإعداد مرة واحدة:
-// ١. أنشئ Worker جديداً في Cloudflare والصق هذا الكود كاملاً ثم Deploy.
-// ٢. من Settings > Variables and Secrets أضف سرّاً باسم GEMINI_KEY وضع فيه مفتاح Gemini.
-// ٣. انسخ رابط الـ Worker (ينتهي بـ workers.dev) وضعه في إعدادات التطبيق.
+// يعتمد قائمة نماذج مرتبة ويفضّل النموذج الذي نجح بسرعة في الطلبات القادمة.
 
-const ALLOWED_MODELS = /^gemini-[a-z0-9.\-]+$/;
+const FALLBACK_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
+];
+
+// يُحفظ في الذاكرة المؤقتة لنسخة الـ Worker الحالية لتسريع الطلبات القادمة
+let preferredModel = null;
 
 export default {
   async fetch(request, env) {
@@ -16,37 +17,91 @@ export default {
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
     };
-    if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers: cors });
+    }
+
     if (request.method !== "POST") {
       return new Response(JSON.stringify({ ok: true, msg: "الخادم يعمل" }), {
         headers: { ...cors, "Content-Type": "application/json; charset=utf-8" },
       });
     }
-    if (!env.GEMINI_KEY) return json({ error: "لم يُضبط مفتاح GEMINI_KEY في الخادم" }, 500, cors);
+
+    if (!env.GEMINI_KEY) {
+      return json({ error: "لم يُضبط مفتاح GEMINI_KEY في الخادم" }, 500, cors);
+    }
 
     let data;
-    try { data = await request.json(); } catch (e) { return json({ error: "طلب غير صالح" }, 400, cors); }
-
-    const model = ALLOWED_MODELS.test(data.model || "") ? data.model : "gemini-2.5-flash";
-    const body = data.body;
-    if (!body || !Array.isArray(body.contents)) return json({ error: "الطلب لا يحتوي على محتوى" }, 400, cors);
-
-    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model +
-      ":generateContent?key=" + env.GEMINI_KEY;
-
-    let lastText = "", lastStatus = 500;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const r = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      lastStatus = r.status;
-      lastText = await r.text();
-      if (r.status !== 429 && r.status !== 503) break;
-      await new Promise((res) => setTimeout(res, 2500 * (attempt + 1)));
+    try {
+      data = await request.json();
+    } catch (e) {
+      return json({ error: "طلب غير صالح" }, 400, cors);
     }
-    return new Response(lastText, {
+
+    const body = data.body;
+    if (!body || !Array.isArray(body.contents)) {
+      return json({ error: "الطلب لا يحتوي على محتوى" }, 400, cors);
+    }
+
+    // ترتيب النماذج: نبدأ بالنموذج الذي نجح سابقاً إن وُجد، ثم بقية النماذج الاحتياطية
+    const candidates = [];
+    if (preferredModel) candidates.push(preferredModel);
+    for (const m of FALLBACK_MODELS) {
+      if (!candidates.includes(m)) candidates.push(m);
+    }
+
+    let lastText = "";
+    let lastStatus = 500;
+
+    for (const model of candidates) {
+      const url =
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+        model +
+        ":generateContent?key=" +
+        env.GEMINI_KEY;
+
+      let successForThisModel = false;
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+        lastStatus = r.status;
+        lastText = await r.text();
+
+        if (r.ok) {
+          preferredModel = model;
+          successForThisModel = true;
+          break;
+        }
+
+        // إذا كان الخطأ ضغطاً مؤقتاً أعد المحاولة مرة واحدة قبل الانتقال للنموذج التالي
+        if (r.status === 429 || r.status === 503) {
+          await new Promise((res) => setTimeout(res, 1500 * (attempt + 1)));
+          continue;
+        }
+
+        // إذا كان النموذج غير موجود (404) أو غير مدعوم، انتقل فوراً للنموذج التالي
+        break;
+      }
+
+      if (successForThisModel) {
+        return new Response(lastText, {
+          status: lastStatus,
+          headers: {
+            ...cors,
+            "Content-Type": "application/json; charset=utf-8",
+            "X-Used-Model": model,
+          },
+        });
+      }
+    }
+
+    return new Response(lastText || JSON.stringify({ error: "تعذر إتمام الطلب من جميع النماذج" }), {
       status: lastStatus,
       headers: { ...cors, "Content-Type": "application/json; charset=utf-8" },
     });
