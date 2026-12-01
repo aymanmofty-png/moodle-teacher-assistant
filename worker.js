@@ -7,6 +7,13 @@ const FALLBACK_MODELS = [
   "gemini-3.5-flash-lite",
 ];
 
+// نماذج توليد الصور (تُستعمل عند طلب صورة من بطاقة الإعلان)
+const IMAGE_MODELS = [
+  "gemini-3.1-flash-image",
+  "gemini-3.1-flash-image-preview",
+  "gemini-2.5-flash-image",
+];
+
 // يُحفظ في الذاكرة المؤقتة لنسخة الـ Worker الحالية لتسريع الطلبات القادمة
 let preferredModel = null;
 
@@ -45,10 +52,15 @@ export default {
     }
 
     // ترتيب النماذج: نبدأ بالنموذج الذي نجح سابقاً إن وُجد، ثم بقية النماذج الاحتياطية
+    const isImage = data.kind === "image";
     const candidates = [];
-    if (preferredModel) candidates.push(preferredModel);
-    for (const m of FALLBACK_MODELS) {
-      if (!candidates.includes(m)) candidates.push(m);
+    if (isImage) {
+      candidates.push(...IMAGE_MODELS);
+    } else {
+      if (preferredModel) candidates.push(preferredModel);
+      for (const m of FALLBACK_MODELS) {
+        if (!candidates.includes(m)) candidates.push(m);
+      }
     }
 
     let lastText = "";
@@ -74,7 +86,7 @@ export default {
         lastText = await r.text();
 
         if (r.ok) {
-          preferredModel = model;
+          if (!isImage) preferredModel = model;
           successForThisModel = true;
           break;
         }

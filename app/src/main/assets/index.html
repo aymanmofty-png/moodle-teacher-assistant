@@ -189,15 +189,19 @@ function parseJSON(t){
 var QUICK_Q = ["زد سؤالاً","احذف السؤال الأخير","أسهل","أصعب","حوّل إلى اختيار من متعدد","حوّل إلى صح وخطأ"];
 var CARDS = [
   { k:"full", t:"الشرح الكامل", fmt:"sec", quick:["حسّن الصياغة","زد تمريناً في التدريبات","اجعل القصة أقصر","وسّع الشرح المبسط"] },
+  { k:"split", t:"الشرح المقسّم", sub:"بطاقة لكل جزء من الدرس", fmt:"split", quick:["بسّط الشرح في كل الأجزاء","زد سؤال تقويم لكل جزء","قلّل عدد الأجزاء","زد عدد الأجزاء"] },
   { k:"goals", t:"الأهداف", fmt:"sec", quick:["صنّف الأهداف: معرفي، مهاري، وجداني","قلّل عددها","صياغة سلوكية أدق"] },
   { k:"summary", t:"الملخص", fmt:"sec", quick:["أقصر","في نقاط","أوضح للطالب"] },
+  { k:"plan", t:"الخطة الأسبوعية", fmt:"plan", opts:{ n:4, start:"السبت", days:["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس"], quiz:false, quizN:2, quizDay:"last", scorm:false, scormDay:"last", extras:[] }, quick:["أهداف أبسط","أهداف أدق","اجعل الموضوعات أوضح"] },
   { k:"prereq", t:"الاختبار القصير", sub:"قياس المتطلب السابق", fmt:"q", opts:{ n:2, type:"mix" }, quick:QUICK_Q },
   { k:"homework", t:"الواجب", fmt:"q", opts:{ n:3, type:"mix" }, quick:QUICK_Q },
   { k:"solutions", t:"حل أسئلة البطاقة", fmt:"sol", quick:["أكمل أي إجابة ناقصة","إجابات أكثر تفصيلاً","إجابات أقصر"] },
   { k:"discussion", t:"موضوع للنقاش", fmt:"sec", quick:["سؤال آخر","أبسط","أكثر تحفيزاً للتفكير"] },
   { k:"test", t:"اختبار للموديل", sub:"لنقل الأسئلة إلى نشاط الاختبار", fmt:"test", opts:{ n:5, type:"mix", nopt:4 }, quick:QUICK_Q.concat(["أضف تغذية راجعة لكل سؤال"]) },
   { k:"moodle", t:"كود الموديل", fmt:"local" },
-  { k:"scorm", t:"حزمة سكورم", sub:"رحلة سماء العلم", fmt:"scorm", opts:{ games:3, pass:60, finalN:15 }, quick:["زد أسئلة التحدي الختامي","زد عبارات صح وخطأ","بسّط القصة"] }
+  { k:"scorm", t:"حزمة سكورم", sub:"رحلة سماء العلم", fmt:"scorm", opts:{ games:3, pass:60, finalN:15, theme:"sky" }, quick:["زد أسئلة التحدي الختامي","زد عبارات صح وخطأ","بسّط القصة"] },
+  { k:"cscorm", t:"سكورم إبداعي", sub:"نشاط جديد يبتكره الذكاء الاصطناعي", fmt:"cscorm", opts:{ prompt:"", pass:60 }, quick:["أكثر تشويقاً","أسهل للطالب","زد أسئلة التقييم","ألوان أهدأ"] },
+  { k:"poster", t:"تصميم إعلان", sub:"صورة للطلاب", fmt:"poster", opts:{ prompt:"", tpl:"sky", size:"sq" }, quick:["عنوان أقصر","أكثر تحفيزاً","أبسط"] }
 ];
 function cardDef(k){ for (var i=0;i<CARDS.length;i++) if (CARDS[i].k === k) return CARDS[i]; }
 
@@ -251,6 +255,7 @@ function taskPrompt(k, L, opts){
     case "solutions": return "المطلوب: بطاقة «حل أسئلة البطاقة»: كل سؤال أو تمرين ورد في البطاقة بالترتيب، مع إجابته الصحيحة الكاملة. إذا كان السؤال جدولاً فاملأ كل خاناته في الإجابة، وإذا كان له بنود (أ، ب، ج) فأجب عن كل بند في سطر. انقل نص السؤال كما في البطاقة.\nأخرج JSON بالشكل: {\"items\":[{\"q\":\"نص السؤال كما في البطاقة\",\"a\":\"الإجابة الكاملة بأسطر مفصولة بـ \\n\"}]}";
     case "discussion": return "المطلوب: بطاقة «موضوع للنقاش» لمنتدى الموديل: سؤال واحد بسيط من الدرس يزيد تفاعل الطلاب ويستطيع كل طالب الإجابة عنه في سطرين أو ثلاثة، دون أي جانب جدلي. قسم أول عنوانه «عنوان الموضوع» ومحتواه عنوان قصير جذاب، وقسم ثانٍ عنوانه «سؤال النقاش» ومحتواه السؤال، وقسم ثالث عنوانه «توجيه للطلاب» ومحتواه سطر قصير مثل: اكتب إجابتك، ثم علّق على إجابة زميل واحد.\n" + SEC_SHAPE;
     case "scorm": return scormPrompt(L, o);
+    default: return newTaskPrompt(k, L, o);
   }
 }
 function scormPrompt(L, o){
@@ -284,13 +289,13 @@ function scormPrompt(L, o){
 /* توليد بطاقة */
 function genCard(L, k, opts){
   var p = ctx(L) + "\n\n" + taskPrompt(k, L, opts);
-  return aiCall([{ text: p }], { temp: k === "discussion" ? 0.7 : 0.4 }).then(function(r){ return normalize(k, r); });
+  return aiCall([{ text: p }], { temp: k === "discussion" ? 0.7 : k === "cscorm" ? 0.9 : k === "poster" ? 0.8 : 0.4 }).then(function(r){ return normalize(k, r); });
 }
 function editCard(L, k, data, req, opts){
   var p = ctx(L) + "\n\nهذه بطاقة «" + cardDef(k).t + "» الحالية بصيغة JSON:\n" + JSON.stringify(k === "scorm" ? data.lesson : data) +
     "\n\nطلب المعلم: " + req +
     "\n\nنفّذ الطلب على هذه البطاقة فقط، وأعد البطاقة كاملة بنفس صيغة JSON تماماً مع الالتزام بكل القواعد. إذا كان في الطلب ما يخرج عن البطاقة أو يخالف القواعد فلا تنفذ ذلك الجزء، وأضف حقلاً اسمه note فيه جملة قصيرة توضح السبب." +
-    (k === "scorm" ? "\n" + scormPrompt(L, opts) : "");
+    (k === "scorm" ? "\n" + scormPrompt(L, opts) : newShape(k) ? "\n" + newShape(k) : "");
   return aiCall([{ text: p }]).then(function(r){ return normalize(k, r); });
 }
 function normalize(k, r){
@@ -315,7 +320,7 @@ function normalize(k, r){
     out = { items: it };
   } else if (d.fmt === "scorm"){
     out = { lesson: sanitizeLesson(r) };
-  }
+  } else out = newNormalize(d.fmt, r);
   if (note) out.note = note;
   return out;
 }
@@ -337,9 +342,13 @@ function textOf(k, data, mode){
     var title = d.t + (d.sub ? " (" + d.sub + ")" : "");
     var qs = data.questions;
     if (mode === "answers") out = "إجابات " + title + "\n\n" + qs.map(function(q, i){ return "إجابة السؤال " + arNum(i+1) + ": " + qAns(q); }).join("\n");
+    else if (mode === "questions" || mode === "noans") out = title + "\n\n" + qs.map(qLine).join("\n\n");
     else out = title + "\n\n" + qs.map(qLine).join("\n\n") + "\n\nالإجابات:\n" + qs.map(function(q, i){ return "إجابة السؤال " + arNum(i+1) + ": " + qAns(q); }).join("\n");
+  } else if (data.parts || data.entries){
+    out = newText(k, data, mode);
   } else if (data.items){
-    if (mode === "answers") out = "إجابات أسئلة البطاقة\n\n" + data.items.map(function(x, i){ return "إجابة السؤال " + arNum(i+1) + ":\n" + x.a; }).join("\n\n");
+    if (mode === "questions" || mode === "noans") out = "أسئلة البطاقة\n\n" + data.items.map(function(x, i){ return "السؤال " + arNum(i+1) + ": " + x.q; }).join("\n\n");
+    else if (mode === "answers") out = "إجابات أسئلة البطاقة\n\n" + data.items.map(function(x, i){ return "إجابة السؤال " + arNum(i+1) + ":\n" + x.a; }).join("\n\n");
     else out = "أسئلة البطاقة وإجاباتها\n\n" + data.items.map(function(x, i){ return "السؤال " + arNum(i+1) + ": " + x.q + "\nالإجابة:\n" + x.a; }).join("\n\n");
   } else out = "";
   return arNum(out);
@@ -506,9 +515,16 @@ function extract(sel, kind){
   'أخرج JSON بالشكل: {"meta":{"subject":"المادة","grade":"الصف","lesson":"اسم الدرس","topic":"الموضوع","name":"اسم قصير للدرس مثل: المعلم – الفقرة السابعة"},"source":"النص الكامل","alerts":[{"where":"المكان","issue":"الخطأ","fix":"الصواب المقترح"}],"nonNeutral":[{"text":"النص","why":"السبب"}]}'
   ].join("\n");
   busy(true, "يستخرج الذكاء الاصطناعي محتوى البطاقات…", "ويفحص الأخطاء والمحتوى غير المحايد");
-  aiCall(UP.parts.concat([{ text: p }]), { temp: 0.1 }).then(function(r){
+  function attempt(n){
+    function again(){ busy(true, "يعيد الذكاء الاصطناعي قراءة البطاقات…", "المحاولة " + arNum(n+2) + " من ٣"); return attempt(n+1); }
+    return aiCall(UP.parts.concat([{ text: p }]), { temp: 0.1 + n*0.15 }).then(function(r){
+      if (r && r.source && String(r.source).length >= 30) return r;
+      if (n < 2) return again();
+      throw new Error("لم يكتمل استخراج نص البطاقة بعد ثلاث محاولات. أعد المحاولة بعد قليل.");
+    }, function(e){ if (n < 2) return again(); throw e; });
+  }
+  attempt(0).then(function(r){
     busy(false);
-    if (!r.source || String(r.source).length < 30) throw new Error("لم يُستخرج نص كافٍ من البطاقة. جرّب صوراً أوضح للصفحات.");
     var meta = r.meta || {};
     var L = { id: uid(), created: Date.now(), name: meta.name || meta.topic || meta.lesson || "درس جديد", meta: meta, kind: kind,
       source: String(r.source), alerts: (r.alerts || []).filter(function(a){ return a && a.issue; }), nonNeutral: (r.nonNeutral || []).filter(function(a){ return a && a.text; }), cards: {} };
@@ -540,7 +556,7 @@ SCREENS.lesson = function(id){
   }
   CARDS.forEach(function(d){ m.appendChild(cardBox(L, d)); });
   $("lAll").onclick = function(){
-    var todo = CARDS.filter(function(d){ return d.fmt !== "local" && d.fmt !== "scorm" && !(L.cards[d.k] && L.cards[d.k].data); });
+    var todo = CARDS.filter(function(d){ return d.fmt !== "local" && d.fmt !== "scorm" && d.fmt !== "cscorm" && d.fmt !== "poster" && !(L.cards[d.k] && L.cards[d.k].data); });
     if (!todo.length){ toast("كل البطاقات جاهزة"); return; }
     var i = 0;
     (function next(){
@@ -563,7 +579,7 @@ SCREENS.source = function(id){
 };
 
 function ensure(L, d){
-  if (!L.cards[d.k]) L.cards[d.k] = { data: null, hist: [], opts: d.opts ? JSON.parse(JSON.stringify(d.opts)) : null };
+  if (!L.cards[d.k]){ L.cards[d.k] = { data: null, hist: [], opts: d.opts ? JSON.parse(JSON.stringify(d.opts)) : null }; if (d.k === "plan" && S.planQuizN) L.cards[d.k].opts.quizN = S.planQuizN; }
   return L.cards[d.k];
 }
 function setData(L, k, r, keepHist){
@@ -589,6 +605,7 @@ function optsUI(st, d){
   function sel(label, key, list){
     var c = h("div"); c.innerHTML = '<label>' + label + '</label>';
     var s = h("select"); list.forEach(function(x){ var op = h("option", { value: x[0] }, x[1]); s.appendChild(op); });
+    if (o[key] == null) o[key] = list[0][0];
     s.value = String(o[key]); s.onchange = function(){ o[key] = isNaN(+s.value) ? s.value : +s.value; saveLessons(); };
     c.appendChild(s); w.appendChild(c);
   }
@@ -602,6 +619,7 @@ function optsUI(st, d){
     sel("الألعاب المطلوب إنهاؤها", "games", nums(1, 6));
     sel("درجة النجاح ٪", "pass", [[50,"٥٠"],[60,"٦٠"],[70,"٧٠"],[80,"٨٠"]]);
     sel("أسئلة التحدي الختامي", "finalN", nums(8, 20));
+    sel("عالم الرحلة", "theme", [["sky","سماء العلم"],["sea","بحر المعرفة"],["space","فضاء الكواكب"],["forest","غابة الحكمة"]]);
   }
   return w;
 }
@@ -609,16 +627,18 @@ function optsUI(st, d){
 function renderCard(L, d, bd, rerender){
   var st = ensure(L, d);
   if (d.fmt === "local"){ renderMoodle(L, bd); return; }
-  var ou = optsUI(st, d); if (ou) bd.appendChild(ou);
+  var ou = d.fmt === "plan" ? planOptsUI(L, st) : (d.fmt === "poster" || d.fmt === "cscorm") ? promptOptsUI(st, d) : optsUI(st, d);
+  if (ou) bd.appendChild(ou);
+  function run(pr, msg, keep){
+    busy(true, msg, d.fmt === "scorm" || d.fmt === "cscorm" ? "الحزمة كبيرة وقد تستغرق دقيقة أو أكثر" : "");
+    pr.then(function(r){ busy(false); setData(L, d.k, r, keep); rerender(); if (r.note) toast(r.note, 4000); }, function(e){ busy(false); alert(e.message); });
+  }
   if (!st.data){
-    var g = h("button", { class: "btn pri wide" }, "ولّد البطاقة");
+    var g = h("button", { class: "btn pri wide" }, d.fmt === "cscorm" ? "ابتكر النشاط" : d.fmt === "poster" ? "صمّم الإعلان" : "ولّد البطاقة");
     g.onclick = function(){ run(genCard(L, d.k, st.opts), "جارٍ توليد: " + d.t); };
     bd.appendChild(g);
+    if (d.fmt === "poster") bd.appendChild(aiImageBlock(L));
     return;
-  }
-  function run(pr, msg, keep){
-    busy(true, msg, d.fmt === "scorm" ? "الحزمة كبيرة وقد تستغرق دقيقة أو أكثر" : "");
-    pr.then(function(r){ busy(false); setData(L, d.k, r, keep); rerender(); if (r.note) toast(r.note, 4000); }, function(e){ busy(false); alert(e.message); });
   }
   var data = st.data;
   if (data.note) bd.appendChild(h("div", { class: "note" }, esc(data.note)));
@@ -628,14 +648,19 @@ function renderCard(L, d, bd, rerender){
   else if (d.fmt === "sol") renderSolutions(bd, data);
   else if (d.fmt === "test") renderTest(bd, data);
   else if (d.fmt === "scorm") renderScorm(L, bd, data, st);
+  else if (d.fmt === "split") renderSplit(L, d, bd, data, st, run, rerender);
+  else if (d.fmt === "plan") renderPlan(L, d, bd, data, st, run);
+  else if (d.fmt === "poster") renderPoster(L, d, bd, data, st, rerender);
+  else if (d.fmt === "cscorm") renderCscorm(L, d, bd, data, st);
 
   // أزرار النسخ
-  if (d.fmt !== "scorm"){
+  if (["sec","q","sol","test"].indexOf(d.fmt) > -1){
     var tools = h("div", { class: "tools" });
     if (d.fmt === "sec"){
       tools.appendChild(btn("نسخ", "pri", function(){ copyText(textOf(d.k, data)); }));
     } else {
       tools.appendChild(btn(d.fmt === "sol" ? "نسخ الأسئلة والإجابات" : "نسخ الأسئلة والإجابات أسفلها", "pri", function(){ copyText(textOf(d.k, data)); }));
+      tools.appendChild(btn("نسخ الأسئلة وحدها", "", function(){ copyText(textOf(d.k, data, "questions")); }));
       tools.appendChild(btn("نسخ الإجابات وحدها", "", function(){ copyText(textOf(d.k, data, "answers")); }));
     }
     bd.appendChild(tools);
@@ -644,6 +669,7 @@ function renderCard(L, d, bd, rerender){
   // شريط الذكاء الاصطناعي
   var bar = h("div", { class: "aibar" }, '<div class="mut" style="margin-bottom:4px">عدّل هذه البطاقة بالذكاء الاصطناعي</div>');
   (d.quick || []).forEach(function(q){ var c = h("button", { class: "chip" }, esc(q)); c.onclick = function(){ run(editCard(L, d.k, data, q, st.opts), "جارٍ التعديل: " + q); }; bar.appendChild(c); });
+  var sg = h("button", { class: "chip" }, "اقترح عليّ"); sg.onclick = function(){ suggestUI(L, d, data, st, run, bar, null); }; bar.appendChild(sg);
   var rg = h("button", { class: "chip" }, "أعد التوليد"); rg.onclick = function(){ if (confirm("إعادة توليد البطاقة من جديد؟ يمكنك التراجع بعدها.")) run(genCard(L, d.k, st.opts), "جارٍ إعادة التوليد…"); }; bar.appendChild(rg);
   var ask = h("div", { class: "ask" }); var inp = h("input", { placeholder: "اكتب أي طلب: احذف السؤال الثاني، اجعلها خمسة أسئلة…" });
   var sb = h("button", { class: "btn pri sm" }, "نفّذ");
@@ -653,9 +679,10 @@ function renderCard(L, d, bd, rerender){
   var t2 = h("div", { class: "tools" });
   var ub = btn("تراجع" + (st.hist.length ? " (" + arNum(st.hist.length) + ")" : ""), "sm", function(){ if (!st.hist.length){ toast("لا يوجد تعديل سابق"); return; } st.data = st.hist.pop(); saveLessons(); rerender(); toast("أُعيدت النسخة السابقة"); });
   t2.appendChild(ub);
-  if (d.fmt !== "scorm") t2.appendChild(btn("تعديل يدوي", "sm", function(){ manualEdit(L, d, bd, rerender); }));
+  if (["sec","q","sol","test"].indexOf(d.fmt) > -1) t2.appendChild(btn("تعديل يدوي", "sm", function(){ manualEdit(L, d, bd, rerender); }));
   bar.appendChild(t2);
   bd.appendChild(bar);
+  if (d.fmt === "poster") bd.appendChild(aiImageBlock(L));
 }
 function btn(t, cls, fn){ var b = h("button", { class: "btn " + (cls === "pri" ? "pri sm" : "sm") }, t); b.onclick = fn; return b; }
 
@@ -740,7 +767,7 @@ function manualEdit(L, d, bd, rerender){
 
 /* ---------- كود الموديل ---------- */
 function renderMoodle(L, bd){
-  var avail = CARDS.filter(function(d){ return d.fmt !== "local" && d.fmt !== "scorm" && d.fmt !== "test" && L.cards[d.k] && L.cards[d.k].data; });
+  var avail = CARDS.filter(function(d){ return ["local","scorm","test","cscorm","poster"].indexOf(d.fmt) < 0 && L.cards[d.k] && L.cards[d.k].data; });
   if (!avail.length){ bd.appendChild(h("p", { class: "mut" }, "ولّد بعض البطاقات أولاً، ثم اختر هنا ما تريد تحويله إلى كود.")); return; }
   bd.appendChild(h("div", { class: "info" }, "اختر البطاقات، ثم انسخ الكود. في محرر الموديل اضغط زر الكود المصدري &lt;/&gt; والصق الكود، ثم احفظ."));
   var all = h("label", { class: "check-row" }, '<input type="checkbox" id="mAll"><b>الكل</b>'); bd.appendChild(all);
@@ -780,6 +807,8 @@ function moodleHTML(L, ks, withAns){
         html += '<div style="white-space:pre-line;">' + esc(arNum(q.type === "tf" ? "( صح / خطأ )" : q.o.map(function(x, j){ return LET[j] + ") " + x; }).join("\n"))) + '</div></div>';
       });
       if (withAns) html += '<div style="background:' + C.accs + ';border-radius:10px;padding:10px 12px;margin-top:10px;"><div style="font-weight:bold;color:' + C.acc + ';">الإجابات</div><div style="white-space:pre-line;">' + esc(data.questions.map(function(q, i){ return arNum("إجابة السؤال " + (i+1) + ": " + qAns(q)); }).join("\n")) + '</div></div>';
+    } else if (data.parts || data.entries){
+      html += '<div style="white-space:pre-line;">' + esc(textOf(k, data, withAns ? undefined : "noans")) + '</div>';
     } else if (data.items){
       data.items.forEach(function(x, i){
         html += '<div style="background:' + C.soft + ';border-radius:10px;padding:10px 12px;margin:8px 0;"><div style="font-weight:bold;">' + esc(arNum("السؤال " + (i+1) + ": " + x.q)) + '</div><div style="white-space:pre-line;color:' + C.ok + ';">' + esc(arNum(x.a)) + '</div></div>';
@@ -866,8 +895,9 @@ function packageFiles(X, o){
   var files = {};
   for (var k in TPL) files[k] = TPL[k];
   files["js/data.js"] = dataJS(X, o);
-  var title = "رحلة سماء العلم – " + X.title;
+  var title = "رحلة " + themeName(o) + " – " + X.title;
   files["index.html"] = TPL["index.html"].replace("<title>رحلة سماء العلم</title>", "<title>" + esc(title) + "</title>");
+  applyTheme(files, o);
   var list = Object.keys(files).filter(function(f){ return f !== "imsmanifest.xml"; });
   files["imsmanifest.xml"] = '<?xml version="1.0" encoding="UTF-8"?>\n<manifest identifier="LessonCards_' + X.key.replace(/[^A-Za-z0-9_]/g, "_") + '" version="1.0"\n  xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"\n  xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2"\n  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n  xsi:schemaLocation="http://www.imsproject.org/xsd/imscp_rootv1p1p2 imscp_rootv1p1p2.xsd http://www.imsglobal.org/xsd/imsmd_rootv1p2p1 imsmd_rootv1p2p1.xsd http://www.adlnet.org/xsd/adlcp_rootv1p2 adlcp_rootv1p2.xsd">\n' +
     '  <metadata>\n    <schema>ADL SCORM</schema>\n    <schemaversion>1.2</schemaversion>\n  </metadata>\n  <organizations default="ORG1">\n    <organization identifier="ORG1">\n      <title>' + esc(title) + '</title>\n      <item identifier="ITEM1" identifierref="RES1" isvisible="true">\n        <title>' + esc(title) + '</title>\n        <adlcp:masteryscore>' + (+o.pass || 60) + '</adlcp:masteryscore>\n      </item>\n    </organization>\n  </organizations>\n  <resources>\n    <resource identifier="RES1" type="webcontent" adlcp:scormtype="sco" href="index.html">\n' +
@@ -929,6 +959,641 @@ function exportZip(L, X, o){
   }
   var cl = h("button", { class: "btn wide", style: "margin-top:8px" }, "إغلاق"); cl.onclick = function(){ box.remove(); };
   c.appendChild(cl); box.appendChild(c); document.body.appendChild(box);
+}
+
+/* ================= إضافات: الخطة الأسبوعية، الشرح المقسّم، الإعلان، السكورم الإبداعي، الاقتراحات ================= */
+var WEEK = ["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس"];
+var KIND_LABEL = { lesson: "", quiz: "اختبار قصير", scorm: "نشاط سكورم", card: "نشاط" };
+var KIND_COLOR = { lesson: "#3f3d9e", quiz: "#c9862b", scorm: "#2f6f8f", card: "#b0457a" };
+
+function planSessions(o){
+  var start = Math.max(0, WEEK.indexOf(o.start)), out = [];
+  var sel = (o.days && o.days.length) ? o.days : WEEK;
+  for (var i=0;i<6 && out.length < (o.n||1);i++){ var d = WEEK[(start+i)%6]; if (sel.indexOf(d) > -1) out.push(d); }
+  return out;
+}
+function readyCards(L, kinds){
+  return CARDS.filter(function(c){ return kinds.indexOf(c.fmt) > -1 && L.cards[c.k] && L.cards[c.k].data; });
+}
+
+/* ---------- الأسئلة بأنواعها ---------- */
+function normQ(q){
+  if (!q || !q.q) return null;
+  var hasO = Array.isArray(q.o) && q.o.filter(Boolean).length >= 2;
+  var t = (q.type === "tf" || typeof q.a === "boolean") ? "tf" : (q.type === "open" || !hasO) ? "open" : "mc";
+  if (t === "open") return { type: "open", q: clean(q.q), ans: clean(q.ans != null ? q.ans : (q.a != null ? q.a : "")) };
+  if (t === "tf") return { type: "tf", q: clean(q.q), o: [], a: (q.a === true || q.a === "true" || q.a === "صح"), e: clean(q.e) };
+  var o = q.o.map(function(x){ return clean(x).replace(/^[أبجده]\s*[\)\-–.]\s*/, ""); }).filter(Boolean);
+  return { type: "mc", q: clean(q.q), o: o, a: Math.max(0, Math.min(o.length-1, parseInt(q.a, 10) || 0)), e: clean(q.e) };
+}
+function normQs(a){ return (Array.isArray(a) ? a : []).map(normQ).filter(Boolean); }
+function qLineAny(q, i){ return q.type === "open" ? "السؤال " + arNum(i+1) + ": " + q.q : qLine(q, i); }
+function qAnsAny(q){ return q.type === "open" ? q.ans : qAns(q); }
+function qsText(qs, mode){
+  if (!qs || !qs.length) return "";
+  if (mode === "answers") return qs.map(function(q, i){ return "إجابة السؤال " + arNum(i+1) + ": " + qAnsAny(q); }).join("\n");
+  var s = qs.map(qLineAny).join("\n\n");
+  if (mode !== "questions") s += "\n\nالإجابات:\n" + qsText(qs, "answers");
+  return s;
+}
+function qsHtml(qs){
+  return qs.map(function(q, i){
+    var s = '<b>' + esc(arNum("السؤال " + (i+1) + ": " + q.q)) + '</b>';
+    if (q.type === "tf") s += "\n( صح / خطأ )";
+    else if (q.type === "mc") s += "\n" + q.o.map(function(x, j){ return esc(LET[j] + ") " + arNum(x)); }).join("\n");
+    return s + '\n<span style="color:var(--ok);font-weight:700">الإجابة: ' + esc(arNum(qAnsAny(q))) + '</span>';
+  }).join("\n\n");
+}
+var Q_ANY = '"questions":[{"type":"mc أو tf أو open","q":"نص السؤال","o":["خيار","خيار","خيار"] لأسئلة mc فقط,"a":رقم الخيار الصحيح من 0 لأسئلة mc أو true/false لأسئلة tf,"ans":"الإجابة النموذجية الكاملة لأسئلة open"}]';
+function goalsTxt(g){ return g.map(function(x, i){ return arNum(i+1) + ". " + x; }).join("\n"); }
+
+/* ---------- الطلبات ---------- */
+function newShape(k){
+  if (k === "split") return 'أخرج JSON بالشكل: {"parts":[{"h":"عنوان الجزء مثل: الفقرة الأولى – عنوانها","goals":["هدف مبسّط"],"explain":"الشرح بأسطر مفصولة بـ \\n",' + Q_ANY + '}]}';
+  if (k === "plan") return 'أخرج JSON بالشكل: {"entries":[{"n":رقم الحصة,"day":"اسم اليوم","kind":"lesson أو quiz أو scorm أو card","title":"الموضوع أو العنوان","goals":["هدف مبسّط"],' + Q_ANY + ' (لبند quiz فقط، وفي غيره مصفوفة فارغة)}]} والبنود مرتبة بترتيب الحصص.';
+  if (k === "cscorm") return 'أخرج JSON بالشكل: {"title":"عنوان النشاط","html":"<!DOCTYPE html>... ملف HTML كامل"}';
+  if (k === "poster") return 'أخرج JSON بالشكل: {"title":"عنوان قصير جذاب","subtitle":"سطر فرعي قصير","items":["بند قصير"],"cta":"دعوة قصيرة للطالب","note":"ملاحظة قصيرة مثل الموعد، أو نص فارغ"}';
+  return "";
+}
+function newTaskPrompt(k, L, o){
+  o = o || {};
+  var reading = L.kind === "reading";
+  if (k === "split"){
+    var s = "المطلوب: بطاقة «الشرح المقسّم»: قسّم شرح الدرس إلى أجزاء، كل جزء بطاقة مستقلة تصلح لحصة واحدة أو لنشرها وحدها.\n" +
+      (reading
+        ? "درس قراءة: جزء لكل فقرة في البطاقة بالترتيب (ويجوز جمع فقرتين قصيرتين)، ولكل جزء: أهداف مبسطة (٢ إلى ٣) مستوحاة من أهداف الدرس العامة ومن محتوى الفقرة، ثم شرح مبسط للفقرة، ثم تقويم من سؤالين إلى ثلاثة مع إجاباتها. ثم جزء أخير عنوانه «الأسئلة والتدريبات» فيه أسئلة البطاقة وتدريباتها كلها مع إجاباتها الكاملة، وفي explain توجيه قصير للطالب."
+        : "درس قواعد أو إملاء: جزء أول عنوانه «شرح الدرس» فيه الأهداف المبسطة، ثم الشرح مع الأمثلة والقاعدة كما في البطاقة، ثم تقويم قصير. وجزء ثانٍ عنوانه «التدريبات» فيه تدريبات البطاقة كلها مع إجاباتها الكاملة. وإن كان الدرس طويلاً فقسّم الشرح إلى جزأين.");
+    var pl = L.cards.plan && L.cards.plan.data;
+    if (pl){ var t = pl.entries.filter(function(e){ return e.kind === "lesson"; }).map(function(e){ return "- " + e.day + ": " + e.title; }); if (t.length) s += "\nاجعل الأجزاء موافقة لتوزيع الخطة الأسبوعية الآتي (جزء لكل حصة، مع جزء التدريبات إن لزم):\n" + t.join("\n"); }
+    return s + "\n" + newShape(k);
+  }
+  if (k === "plan"){
+    var ses = planSessions(o), last = ses[ses.length-1];
+    var s = "المطلوب: بطاقة «الخطة الأسبوعية»: وزّع الدرس على " + ses.length + " حصص بالترتيب الآتي:\n" + ses.map(function(d, i){ return "الحصة " + (i+1) + ": يوم " + d; }).join("\n") +
+      "\nلكل حصة بند kind=lesson فيه: n رقم الحصة، وday اليوم، وtitle موضوع الحصة (الفقرة أو الجزء من الدرس)، وgoals هدفان إلى ثلاثة مبسطة مستوحاة من أهداف الدرس العامة ومن طبيعة ذلك الجزء ومحتوياته. بلا واجب.\n" +
+      (reading ? "درس قراءة: الفقرات بالترتيب، ويجوز جمع فقرتين قصيرتين في حصة، وتكون الأسئلة والتدريبات والتقويم في آخر حصة إن اتسع العدد."
+               : "درس قواعد أو إملاء: الأمثلة والاستنتاج، ثم القاعدة، ثم التدريبات، ثم التقويم، بحسب عدد الحصص.");
+    var sp = L.cards.split && L.cards.split.data;
+    if (sp) s += "\nاجعل موضوعات الحصص موافقة لأجزاء الشرح المقسّم: " + sp.parts.map(function(p){ return "«" + p.h + "»"; }).join("، ");
+    if (o.quiz){ var qd = o.quizDay === "last" || ses.indexOf(o.quizDay) < 0 ? last : o.quizDay;
+      s += "\nأضف بنداً kind=quiz في يوم " + qd + " (بعد بند الحصة في ذلك اليوم) عنوانه «الاختبار القصير الأسبوعي» مع أهداف مبسطة لما يقيسه، وفيه questions عددها " + (o.quizN||2) + " بالضبط (اختيار من متعدد بثلاثة خيارات أو صح وخطأ) مع الإجابات، من الأجزاء التي دُرست حتى ذلك اليوم."; }
+    if (o.scorm){ var sd = o.scormDay === "last" || ses.indexOf(o.scormDay) < 0 ? last : o.scormDay;
+      var sc = L.cards.scorm && L.cards.scorm.data ? L.cards.scorm.data.lesson.title : "";
+      s += "\nأضف بنداً kind=scorm في يوم " + sd + " عنوانه «نشاط سكورم الأسبوعي" + (sc ? ": رحلة درس " + sc : "") + "» مع أهداف مبسطة لما يحققه نشاط تفاعلي يراجع الدرس."; }
+    var ex = (o.extras || []).map(cardDef).filter(Boolean);
+    if (ex.length) s += "\nأضف بنداً kind=card لكل بطاقة من الآتية في اليوم الأنسب لها، عنوانه اسم البطاقة وموضوعها، مع أهداف مبسطة حول موضوعها مستوحاة من فكرة الدرس ومحتوياته: " + ex.map(function(c){ return "«" + c.t + "»"; }).join("، ") + ".";
+    return s + "\n" + newShape(k);
+  }
+  if (k === "cscorm"){
+    return [
+      "المطلوب: «سكورم إبداعي»: ابتكر نشاطاً تفاعلياً تعليمياً جديداً كلياً لهذا الدرس على شكل صفحة HTML واحدة كاملة.",
+      o.prompt ? "فكرة المعلم (التزم بها): " + o.prompt : "اختر فكرة مبتكرة مشوقة تناسب الدرس، مثل مغامرة أو تحقيق أو سباق أو بحث عن كنز، وتجنّب شكل رحلة الجزر المعتاد.",
+      "الضوابط:",
+      "- ملف واحد مكتمل يبدأ بـ <!DOCTYPE html>، بالعربية واتجاه rtl، مصمم للهاتف عمودياً، بألوان وحركات CSS جذابة وأزرار كبيرة سهلة اللمس.",
+      "- ممنوع أي رابط خارجي: لا خطوط ولا مكتبات ولا صور من الإنترنت. الرسومات بـ SVG أو CSS، والخطوط من النظام.",
+      "- المحتوى التعليمي كله من نص البطاقة، ومحايد تماماً كما في القواعد.",
+      "- تفاعل حقيقي متنوع (أسئلة، لمس، ترتيب، مطابقة...) مع تغذية راجعة فورية بالعربية.",
+      "- ينتهي بتقييم ختامي من ٥ إلى ١٠ أسئلة يحسب نسبة مئوية من 0 إلى 100، ثم يستدعي window.SCORM_DONE(النسبة)، ويعرض النتيجة للطالب مع زر لإعادة المحاولة (ويستدعي SCORM_DONE بعد كل محاولة).",
+      "- إن أعادت window.SCORM_NAME() نصاً غير فارغ فرحّب بالطالب باسمه. تحقّق من وجود الدالتين قبل استدعائهما.",
+      "- لا تستعمل alert ولا confirm ولا localStorage، والشيفرة سليمة خالية من الأخطاء ومختبرة ذهنياً.",
+      S.teacher ? "- اكتب في أسفل الصفحة: إعداد المعلم " + S.teacher : "",
+      newShape(k)
+    ].filter(Boolean).join("\n");
+  }
+  if (k === "poster"){
+    var rc = readyCards(L, ["sec","q","sol","test","split","plan","scorm","cscorm"]).map(function(c){ return c.t; });
+    return "المطلوب: نص إعلان قصير موجّه للطلاب يُكتب على صورة.\n" +
+      (o.prompt ? "طلب المعلم (التزم به): " + o.prompt : "إعلان بتنزيل مواد درس «" + (L.meta.lesson || L.name) + "» على الموديل.") +
+      (rc.length ? "\nالبطاقات الجاهزة في الدرس (استعن بها إن ناسبت الطلب): " + rc.join("، ") : "") +
+      "\nالعنوان من ٢ إلى ٦ كلمات، والبنود من ٢ إلى ٥ قصيرة جداً (٢ إلى ٥ كلمات لكل بند)، والدعوة جملة قصيرة محفزة، بلا رموز تعبيرية.\n" + newShape(k);
+  }
+}
+function newNormalize(fmt, r){
+  r = r || {};
+  if (fmt === "split"){
+    var parts = (r.parts || []).map(function(p){ return { h: clean(p.h), goals: (p.goals || []).map(clean).filter(Boolean), explain: clean(p.explain), qs: normQs(p.questions) }; })
+      .filter(function(p){ return p.h || p.explain; });
+    if (!parts.length) throw new Error("جاء الرد فارغاً، أعد المحاولة.");
+    return { parts: parts };
+  }
+  if (fmt === "plan"){
+    var en = (r.entries || []).map(function(e){ var k = /quiz|scorm|card/.test(e.kind) ? e.kind : "lesson";
+      return { n: parseInt(e.n, 10) || 0, day: clean(e.day), kind: k, title: clean(e.title), goals: (e.goals || []).map(clean).filter(Boolean), qs: k === "quiz" ? normQs(e.questions) : [] }; })
+      .filter(function(e){ return e.title; });
+    if (!en.length) throw new Error("جاء الرد فارغاً، أعد المحاولة.");
+    return { entries: en };
+  }
+  if (fmt === "cscorm"){
+    var html = String(r.html || "").trim();
+    if (html.length < 500 || !/<html|<body/i.test(html)) throw new Error("لم يكتمل النشاط المبتكر، اضغط «أعد التوليد».");
+    return { title: clean(r.title) || "نشاط تفاعلي", html: html };
+  }
+  if (fmt === "poster"){
+    var p = { title: clean(r.title), subtitle: clean(r.subtitle), items: (r.items || []).map(clean).filter(Boolean).slice(0, 6), cta: clean(r.cta), note: clean(r.note) };
+    if (!p.title) throw new Error("جاء الرد فارغاً، أعد المحاولة.");
+    return p;
+  }
+  throw new Error("نوع بطاقة غير معروف");
+}
+
+/* ---------- النص ---------- */
+function partText(p, mode){
+  if (mode === "questions" || mode === "answers") return p.qs.length ? p.h + "\n" + qsText(p.qs, mode) : "";
+  var s = p.h;
+  if (p.goals.length) s += "\n\nالأهداف:\n" + goalsTxt(p.goals);
+  if (p.explain) s += "\n\nالشرح:\n" + p.explain;
+  if (p.qs.length) s += "\n\nالتقويم:\n" + qsText(p.qs, mode === "noans" ? "questions" : "all");
+  return s;
+}
+function entryHead(e){ return (e.n ? "الحصة " + arNum(e.n) + " – " : "") + e.day; }
+function entryText(e, mode){
+  var s = entryHead(e) + "\n" + (KIND_LABEL[e.kind] ? KIND_LABEL[e.kind] + ": " : "الموضوع: ") + e.title;
+  if (e.goals.length) s += "\nالأهداف:\n" + goalsTxt(e.goals);
+  if (e.qs.length) s += "\n\n" + qsText(e.qs, mode === "noans" ? "questions" : "all");
+  return s;
+}
+function newText(k, data, mode){
+  if (data.parts){
+    if (mode === "questions" || mode === "answers") return (mode === "answers" ? "إجابات التقويم\n\n" : "أسئلة التقويم\n\n") + data.parts.map(function(p){ return partText(p, mode); }).filter(Boolean).join("\n\n");
+    return data.parts.map(function(p){ return partText(p, mode); }).join("\n\n");
+  }
+  if (data.entries){
+    if (mode === "questions" || mode === "answers"){
+      var qs = []; data.entries.forEach(function(e){ qs = qs.concat(e.qs); });
+      return (mode === "answers" ? "إجابات الاختبار القصير الأسبوعي\n\n" : "الاختبار القصير الأسبوعي\n\n") + qsText(qs, mode);
+    }
+    return "الخطة الأسبوعية\n\n" + data.entries.map(function(e){ return entryText(e, mode); }).join("\n\n");
+  }
+  return "";
+}
+
+/* ---------- خيارات البطاقات الجديدة ---------- */
+function planOptsUI(L, st){
+  var o = st.opts;
+  if (!o.days) o.days = WEEK.slice();
+  if (!o.start) o.start = "السبت";
+  if (o.quizN == null) o.quizN = S.planQuizN || 2;
+  var w = h("div", { class: "card", style: "margin:0 0 10px;padding:10px" });
+  function save(){ saveLessons(); }
+  function selBox(label, val, list, onch){
+    var c = h("div", { class: "field", style: "margin:6px 0" }, '<span>' + label + '</span>');
+    var s = h("select"); list.forEach(function(x){ s.appendChild(h("option", { value: x[0] }, x[1])); }); s.value = String(val);
+    s.onchange = function(){ onch(s.value); save(); }; c.appendChild(s); return c;
+  }
+  var nums = []; for (var i=1;i<=6;i++) nums.push([i, arNum(i)]);
+  var g = h("div", { class: "opts" });
+  g.appendChild(selBox("عدد الحصص", o.n, nums, function(v){ o.n = +v; }));
+  g.appendChild(selBox("يوم البداية", o.start, WEEK.map(function(d){ return [d, d]; }), function(v){ o.start = v; }));
+  w.appendChild(g);
+  var dl = h("div", null, '<div class="mut" style="font-size:13.5px">أيام التدريس</div>');
+  WEEK.forEach(function(d){
+    var c = h("button", { class: "chip" + (o.days.indexOf(d) > -1 ? " on" : "") }, d);
+    c.onclick = function(){ var i = o.days.indexOf(d); if (i > -1){ if (o.days.length === 1) return; o.days.splice(i, 1); } else o.days.push(d); c.classList.toggle("on"); save(); };
+    dl.appendChild(c);
+  });
+  w.appendChild(dl);
+  var dayList = [["last","مع آخر حصة"]].concat(WEEK.map(function(d){ return [d, d]; }));
+  function toggle(label, key, extra){
+    var r = h("label", { class: "check-row" }); var cb = h("input", { type: "checkbox" }); cb.checked = !!o[key];
+    r.appendChild(cb); r.appendChild(h("b", null, label)); w.appendChild(r);
+    var box = h("div", { class: "opts" + (o[key] ? "" : " hidden") }); extra(box); w.appendChild(box);
+    cb.onchange = function(){ o[key] = cb.checked; box.classList.toggle("hidden", !cb.checked); save(); };
+  }
+  toggle("اختبار قصير أسبوعي", "quiz", function(b){
+    b.appendChild(selBox("عدد الأسئلة", o.quizN, [[1,"١"],[2,"٢"],[3,"٣"]], function(v){ o.quizN = +v; S.planQuizN = +v; saveS(); }));
+    b.appendChild(selBox("يومه", o.quizDay || "last", dayList, function(v){ o.quizDay = v; }));
+  });
+  toggle("نشاط سكورم الأسبوعي", "scorm", function(b){
+    b.appendChild(selBox("يومه", o.scormDay || "last", dayList, function(v){ o.scormDay = v; }));
+  });
+  var rc = readyCards(L, ["sec","q","sol","test","split","cscorm"]);
+  if (rc.length){
+    o.extras = o.extras || [];
+    w.appendChild(h("div", { class: "mut", style: "font-size:13.5px;margin-top:6px" }, "بطاقات أخرى تُضاف إلى الخطة (اختياري)"));
+    rc.forEach(function(c){
+      var r = h("label", { class: "check-row" }); var cb = h("input", { type: "checkbox" }); cb.checked = o.extras.indexOf(c.k) > -1;
+      cb.onchange = function(){ var i = o.extras.indexOf(c.k); if (cb.checked && i < 0) o.extras.push(c.k); if (!cb.checked && i > -1) o.extras.splice(i, 1); save(); };
+      r.appendChild(cb); r.appendChild(h("span", null, esc(c.t))); w.appendChild(r);
+    });
+  }
+  w.appendChild(h("div", { class: "mut", style: "font-size:13px;margin-top:6px" }, "الخيارات تُطبَّق عند التوليد أو «أعد التوليد»."));
+  return w;
+}
+function promptOptsUI(st, d){
+  var o = st.opts, w = h("div", { class: "card", style: "margin:0 0 10px;padding:10px" });
+  var lab = d.fmt === "poster" ? "اكتب طلبك للإعلان (اختياري)" : "صف فكرة النشاط الذي تريده (اختياري، وإلا يبتكر الذكاء الاصطناعي فكرة بنفسه)";
+  var ph = d.fmt === "poster" ? "مثال: إعلان بتنزيل الشرح والاختبار ونشاط السكورم، والتسليم يوم الخميس" : "مثال: مغامرة تحقيق، الطالب محقق يجمع الأدلة من الفقرات";
+  var f = h("label", { class: "field", style: "margin:0" }, '<span>' + lab + '</span>');
+  var ta = h("textarea", { rows: "3", placeholder: ph }); ta.value = o.prompt || ""; ta.oninput = function(){ o.prompt = ta.value; saveLessons(); };
+  f.appendChild(ta); w.appendChild(f);
+  if (d.fmt === "cscorm"){
+    var g = h("div", { class: "opts" }); var c = h("div"); c.innerHTML = '<label>درجة النجاح ٪</label>';
+    var s = h("select"); [[50,"٥٠"],[60,"٦٠"],[70,"٧٠"],[80,"٨٠"]].forEach(function(x){ s.appendChild(h("option", { value: x[0] }, x[1])); });
+    s.value = String(o.pass || 60); s.onchange = function(){ o.pass = +s.value; saveLessons(); }; c.appendChild(s); g.appendChild(c); w.appendChild(g);
+  }
+  return w;
+}
+
+/* ---------- الشرح المقسّم ---------- */
+var PART_QUICK = ["بسّط الشرح","زد سؤال تقويم","أهداف أبسط","ادمجه مع الجزء التالي","قسّمه إلى جزأين"];
+function renderSplit(L, d, bd, data, st, run, rerender){
+  bd.appendChild(h("div", { class: "info" }, "كل جزء بطاقة مستقلة: انسخه وحده، أو عدّله وحده بالذكاء الاصطناعي دون المساس بغيره."));
+  data.parts.forEach(function(p, i){
+    var c = h("div", { class: "q" });
+    c.appendChild(h("div", { class: "qt" }, esc(arNum((i+1) + ". " + p.h))));
+    var o = h("div", { class: "out" }), html = "";
+    if (p.goals.length) html += '<span class="h">الأهداف</span>' + esc(arNum(goalsTxt(p.goals))) + "\n";
+    if (p.explain) html += '<span class="h">الشرح</span>' + esc(arNum(p.explain)) + "\n";
+    if (p.qs.length) html += '<span class="h">التقويم</span>' + qsHtml(p.qs);
+    o.innerHTML = html; c.appendChild(o);
+    var t = h("div", { class: "tools" });
+    t.appendChild(btn("نسخ الجزء", "pri", function(){ copyText(arNum(partText(p))); }));
+    if (p.qs.length){
+      t.appendChild(btn("نسخ الأسئلة وحدها", "", function(){ copyText(arNum(partText(p, "questions"))); }));
+      t.appendChild(btn("نسخ الإجابات وحدها", "", function(){ copyText(arNum(partText(p, "answers"))); }));
+    }
+    c.appendChild(t);
+    var bar = h("div", { class: "aibar" });
+    function edit(req, msg){ run(editCard(L, d.k, data, "طبّق الطلب الآتي على الجزء رقم " + (i+1) + " («" + p.h + "») فقط، وأبقِ بقية الأجزاء كما هي حرفياً: " + req, st.opts), msg || "جارٍ تعديل الجزء…"); }
+    PART_QUICK.forEach(function(q){ var ch = h("button", { class: "chip" }, esc(q)); ch.onclick = function(){ edit(q); }; bar.appendChild(ch); });
+    var sg = h("button", { class: "chip" }, "اقترح عليّ"); sg.onclick = function(){ suggestUI(L, d, data, st, run, bar, i, p.h); }; bar.appendChild(sg);
+    var del = h("button", { class: "chip" }, "احذف هذا الجزء");
+    del.onclick = function(){ if (!confirm("حذف الجزء «" + p.h + "»؟ يمكنك التراجع بعدها.")) return; var nd = JSON.parse(JSON.stringify(data)); nd.parts.splice(i, 1); if (!nd.parts.length){ toast("لا يمكن حذف كل الأجزاء"); return; } setData(L, d.k, nd); rerender(); };
+    bar.appendChild(del);
+    var ask = h("div", { class: "ask" }), inp = h("input", { placeholder: "طلب لهذا الجزء فقط…" }), sb = h("button", { class: "btn pri sm" }, "نفّذ");
+    sb.onclick = function(){ var v = inp.value.trim(); if (!v){ toast("اكتب طلبك"); return; } edit(v, "جارٍ تنفيذ طلبك…"); };
+    inp.onkeydown = function(e){ if (e.key === "Enter") sb.onclick(); };
+    ask.appendChild(inp); ask.appendChild(sb); bar.appendChild(ask);
+    c.appendChild(bar);
+    bd.appendChild(c);
+  });
+  var t = h("div", { class: "tools" });
+  t.appendChild(btn("نسخ الكل", "pri", function(){ copyText(textOf(d.k, data)); }));
+  t.appendChild(btn("نسخ كل الأسئلة وحدها", "", function(){ copyText(textOf(d.k, data, "questions")); }));
+  t.appendChild(btn("نسخ كل الإجابات وحدها", "", function(){ copyText(textOf(d.k, data, "answers")); }));
+  bd.appendChild(t);
+}
+
+/* ---------- الخطة الأسبوعية ---------- */
+function renderPlan(L, d, bd, data, st, run){
+  data.entries.forEach(function(e){
+    var c = h("div", { class: "q", style: "border-inline-start:5px solid " + (KIND_COLOR[e.kind] || KIND_COLOR.lesson) });
+    c.appendChild(h("div", { class: "qt" }, esc(entryHead(e)) + (KIND_LABEL[e.kind] ? ' <span class="tag">' + KIND_LABEL[e.kind] + '</span>' : '')));
+    var html = '<b>' + esc(arNum(e.title)) + '</b>';
+    if (e.goals.length) html += '\n<span class="h" style="margin-top:4px">الأهداف</span>' + esc(arNum(goalsTxt(e.goals)));
+    if (e.qs.length) html += '\n<span class="h">الأسئلة</span>' + qsHtml(e.qs);
+    c.appendChild(h("div", { class: "out" }, html));
+    bd.appendChild(c);
+  });
+  var hasQ = data.entries.some(function(e){ return e.qs.length; });
+  var t = h("div", { class: "tools" });
+  t.appendChild(btn("نسخ الخطة", "pri", function(){ copyText(textOf(d.k, data)); }));
+  t.appendChild(btn("نسخ الخطة بلا إجابات", "", function(){ copyText(textOf(d.k, data, "noans")); }));
+  if (hasQ){
+    t.appendChild(btn("نسخ أسئلة الاختبار وحدها", "", function(){ copyText(textOf(d.k, data, "questions")); }));
+    t.appendChild(btn("نسخ إجابات الاختبار وحدها", "", function(){ copyText(textOf(d.k, data, "answers")); }));
+  }
+  t.appendChild(btn("تصدير صورة", "pri", function(){
+    var cv = drawPlan(L, data);
+    cv.toBlob(function(b){ fileDialog(b, "خطة_" + safeFile(L.name) + ".png", "صورة الخطة جاهزة", cv.toDataURL("image/png")); }, "image/png");
+  }));
+  bd.appendChild(t);
+}
+function safeFile(s){ return String(s || "درس").replace(/[^؀-ۿA-Za-z0-9]+/g, "_").slice(0, 40); }
+
+/* ---------- رسم الصور ---------- */
+var FNT = '"Noto Naskh Arabic","Noto Sans Arabic","Noto Kufi Arabic",Tahoma,sans-serif';
+function wrapText(ctx, text, maxW){
+  var out = [];
+  String(text || "").split("\n").forEach(function(par){
+    var words = par.split(/\s+/).filter(Boolean), line = "";
+    if (!words.length){ out.push(""); return; }
+    words.forEach(function(w){ var t = line ? line + " " + w : w; if (ctx.measureText(t).width > maxW && line){ out.push(line); line = w; } else line = t; });
+    out.push(line);
+  });
+  return out;
+}
+function rrect(ctx, x, y, w, hh, r){ ctx.beginPath(); ctx.moveTo(x+r, y); ctx.arcTo(x+w, y, x+w, y+hh, r); ctx.arcTo(x+w, y+hh, x, y+hh, r); ctx.arcTo(x, y+hh, x, y, r); ctx.arcTo(x, y, x+w, y, r); ctx.closePath(); }
+function drawCap(ctx, cx, cy, w, col){
+  var hh = w*0.36; ctx.fillStyle = col;
+  ctx.beginPath(); ctx.moveTo(cx, cy-hh/2); ctx.lineTo(cx+w/2, cy); ctx.lineTo(cx, cy+hh/2); ctx.lineTo(cx-w/2, cy); ctx.closePath(); ctx.fill();
+  var bw = w*0.46, by = cy+hh*0.18;
+  ctx.beginPath(); ctx.moveTo(cx-bw/2, by); ctx.lineTo(cx+bw/2, by); ctx.lineTo(cx+bw/2, by+hh*0.55); ctx.lineTo(cx, by+hh*0.72); ctx.lineTo(cx-bw/2, by+hh*0.55); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, w*0.022); var tx = cx+w*0.36;
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(tx, cy+hh*0.12); ctx.lineTo(tx, cy+hh*0.95); ctx.stroke();
+  ctx.beginPath(); ctx.arc(tx, cy+hh, w*0.035, 0, 6.283); ctx.fill();
+}
+function drawStar(ctx, x, y, r, col){
+  ctx.fillStyle = col; ctx.beginPath();
+  for (var k=0;k<10;k++){ var a = k*Math.PI/5 - Math.PI/2, rr = k%2 ? r*0.45 : r; ctx.lineTo(x + Math.cos(a)*rr, y + Math.sin(a)*rr); }
+  ctx.closePath(); ctx.fill();
+}
+function drawBook(ctx, cx, cy, w, c1, c2){
+  var hh = w*0.5; ctx.fillStyle = c1;
+  ctx.beginPath(); ctx.moveTo(cx, cy+hh*0.15); ctx.quadraticCurveTo(cx-w*0.25, cy-hh*0.25, cx-w/2, cy-hh*0.1); ctx.lineTo(cx-w/2, cy+hh*0.55); ctx.quadraticCurveTo(cx-w*0.25, cy+hh*0.4, cx, cy+hh*0.75); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = c2;
+  ctx.beginPath(); ctx.moveTo(cx, cy+hh*0.15); ctx.quadraticCurveTo(cx+w*0.25, cy-hh*0.25, cx+w/2, cy-hh*0.1); ctx.lineTo(cx+w/2, cy+hh*0.55); ctx.quadraticCurveTo(cx+w*0.25, cy+hh*0.4, cx, cy+hh*0.75); ctx.closePath(); ctx.fill();
+}
+function drawPlan(L, data){
+  var W = 1080, P = 56, cw = W - P*2, cv = document.createElement("canvas"), ctx = cv.getContext("2d");
+  function layout(draw){
+    var y = 0;
+    // الرأس
+    var hdH = 300;
+    if (draw){
+      var g = ctx.createLinearGradient(0, 0, W, hdH); g.addColorStop(0, "#3f3d9e"); g.addColorStop(1, "#5b58c9");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, hdH);
+      for (var i=0;i<14;i++) drawStar(ctx, (i*137)%W, 30 + (i*53)%220, 4 + (i%3)*2, "rgba(242,184,75,.45)");
+      drawCap(ctx, W/2, 70, 120, "#f2b84b");
+      ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.fillStyle = "#fff";
+      ctx.font = "700 64px " + FNT; ctx.fillText("الخطة الأسبوعية", W/2, 175);
+      ctx.font = "600 38px " + FNT; ctx.fillStyle = "#f2b84b"; ctx.fillText(arNum(L.name), W/2, 232);
+      var sub = [L.meta.subject, L.meta.grade].filter(Boolean).join(" – ");
+      if (sub){ ctx.font = "400 30px " + FNT; ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fillText(arNum(sub), W/2, 276); }
+    }
+    y = hdH + 40;
+    data.entries.forEach(function(e){
+      var col = KIND_COLOR[e.kind] || KIND_COLOR.lesson, tx = W - P - 40, mw = cw - 80;
+      ctx.font = "700 42px " + FNT; var tl = wrapText(ctx, arNum(e.title), mw);
+      ctx.font = "400 34px " + FNT; var gl = []; e.goals.forEach(function(g, i){ wrapText(ctx, arNum((i+1) + ". " + g), mw - 10).forEach(function(l){ gl.push(l); }); });
+      var ch = 40 + 56 + 14 + tl.length*56 + (gl.length ? 18 + 44 + gl.length*48 : 0) + 30;
+      if (draw){
+        ctx.save(); ctx.shadowColor = "rgba(30,28,80,.12)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 6;
+        ctx.fillStyle = "#fff"; rrect(ctx, P, y, cw, ch, 30); ctx.fill(); ctx.restore();
+        ctx.fillStyle = col; rrect(ctx, W - P - 14, y, 14, ch, 7); ctx.fill();
+        var badge = entryHead(e) + (KIND_LABEL[e.kind] ? "  •  " + KIND_LABEL[e.kind] : "");
+        ctx.font = "700 32px " + FNT; var bw = ctx.measureText(badge).width + 48;
+        ctx.fillStyle = col; rrect(ctx, tx - bw, y + 34, bw, 56, 28); ctx.fill();
+        ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.fillText(badge, tx - 24, y + 74);
+        var yy = y + 40 + 56 + 14 + 44;
+        ctx.font = "700 42px " + FNT; ctx.fillStyle = "#1f1d3a"; tl.forEach(function(l){ ctx.fillText(l, tx, yy); yy += 56; });
+        if (gl.length){ yy += 10; ctx.font = "700 30px " + FNT; ctx.fillStyle = col; ctx.fillText("الأهداف", tx, yy); yy += 46;
+          ctx.font = "400 34px " + FNT; ctx.fillStyle = "#4a4868"; gl.forEach(function(l){ ctx.fillText(l, tx - 10, yy); yy += 48; }); }
+      }
+      y += ch + 28;
+    });
+    y += 10;
+    if (draw && S.teacher){ ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.font = "600 32px " + FNT; ctx.fillStyle = "#6b6987"; ctx.fillText("إعداد المعلم " + S.teacher, W/2, y + 30); }
+    return y + 80;
+  }
+  cv.width = W; cv.height = 2000; ctx = cv.getContext("2d");
+  var H = layout(false); cv.width = W; cv.height = H; ctx = cv.getContext("2d");
+  ctx.fillStyle = "#f4f3fa"; ctx.fillRect(0, 0, W, H); layout(true);
+  return cv;
+}
+
+/* الإعلان: قوالب */
+var POSTER_TPL = [["sky","سماء العلم"],["app","ألوان التطبيق"],["board","السبورة"],["calm","هادئ رسمي"]];
+function drawPoster(L, p, tpl, size){
+  var W = 1080, H = size === "story" ? 1920 : 1080, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  var ctx = cv.getContext("2d"), story = H > W;
+  var th = {
+    sky:   { title: "#f2b84b", text: "#ffffff", sub: "rgba(255,255,255,.85)", pill: "rgba(255,255,255,.12)", pillTxt: "#ffffff", bullet: "#f2b84b", cta: "#f2b84b", ctaTxt: "#3a2200", sign: "rgba(255,255,255,.75)" },
+    app:   { title: "#ffffff", text: "#1f1d3a", sub: "rgba(255,255,255,.9)", pill: "#ffffff", pillTxt: "#1f1d3a", bullet: "#3f3d9e", cta: "#3f3d9e", ctaTxt: "#ffffff", sign: "#6b6987" },
+    board: { title: "#ffe58a", text: "#f4f7ef", sub: "#d9e8d0", pill: "rgba(255,255,255,.08)", pillTxt: "#f4f7ef", bullet: "#ffe58a", cta: "#ffe58a", ctaTxt: "#24412e", sign: "#d9e8d0" },
+    calm:  { title: "#3f3d9e", text: "#3a2a10", sub: "#8a6a2b", pill: "#fff7e3", pillTxt: "#3a2a10", bullet: "#c9862b", cta: "#3f3d9e", ctaTxt: "#ffffff", sign: "#8a6a2b" }
+  }[tpl] || null;
+  if (!th){ tpl = "sky"; return drawPoster(L, p, "sky", size); }
+  // الخلفية
+  if (tpl === "sky"){
+    var g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#3a2a8e"); g.addColorStop(.6, "#1b1352"); g.addColorStop(1, "#07051c"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    for (var i=0;i<70;i++){ ctx.globalAlpha = .3 + (i%5)*.14; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc((i*263)%W, (i*151)%H, 1.5 + (i%3), 0, 6.283); ctx.fill(); }
+    ctx.globalAlpha = 1; for (var j=0;j<6;j++) drawStar(ctx, (j*331+90)%W, (j*197+60)%(H*0.9), 8 + j%3*5, "rgba(242,184,75,.7)");
+  } else if (tpl === "app"){
+    ctx.fillStyle = "#f4f3fa"; ctx.fillRect(0, 0, W, H);
+    var bandH = H*(story ? 0.36 : 0.42), g2 = ctx.createLinearGradient(0, 0, W, bandH); g2.addColorStop(0, "#3f3d9e"); g2.addColorStop(1, "#5b58c9");
+    ctx.fillStyle = g2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W, 0); ctx.lineTo(W, bandH); ctx.quadraticCurveTo(W/2, bandH + 90, 0, bandH); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(242,184,75,.25)"; ctx.beginPath(); ctx.arc(W - 60, H - 60, 200, 0, 6.283); ctx.fill();
+    ctx.fillStyle = "rgba(63,61,158,.08)"; ctx.beginPath(); ctx.arc(80, H - 120, 140, 0, 6.283); ctx.fill();
+  } else if (tpl === "board"){
+    ctx.fillStyle = "#8a5a2b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6e4420"; ctx.fillRect(18, 18, W-36, H-36);
+    var g3 = ctx.createRadialGradient(W/2, H/2, 100, W/2, H/2, H*0.8); g3.addColorStop(0, "#356f4c"); g3.addColorStop(1, "#24412e");
+    ctx.fillStyle = g3; ctx.fillRect(44, 44, W-88, H-88);
+    ctx.fillStyle = "rgba(255,255,255,.05)"; for (var k=0;k<40;k++){ ctx.fillRect((k*211)%W, (k*97)%H, 60, 2); }
+    ctx.fillStyle = "#d9c9a8"; ctx.fillRect(W*0.62, H - 70, 120, 16); ctx.fillStyle = "#fff"; ctx.fillRect(W*0.62 + 140, H - 70, 60, 16);
+  } else {
+    ctx.fillStyle = "#fffdf3"; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "#c9862b"; ctx.lineWidth = 6; ctx.strokeRect(36, 36, W-72, H-72); ctx.lineWidth = 2; ctx.strokeRect(54, 54, W-108, H-108);
+    [[54,54],[W-54,54],[54,H-54],[W-54,H-54]].forEach(function(c){ drawStar(ctx, c[0], c[1], 18, "#c9862b"); });
+  }
+  // المحتوى مع تصغير تلقائي ليتّسع
+  var P = 110, mw = W - P*2;
+  function layout(sc, draw){
+    var y = (story ? 170 : 90) * sc;
+    var iconW = (story ? 220 : 150) * sc;
+    if (draw){ if (tpl === "board") drawBook(ctx, W/2, y + iconW*0.2, iconW, "#f4f7ef", "#d9e8d0"); else drawCap(ctx, W/2, y + iconW*0.2, iconW, tpl === "calm" ? "#3f3d9e" : "#f2b84b"); }
+    y += iconW*0.75 + 30*sc;
+    ctx.direction = "rtl"; ctx.textAlign = "center";
+    var tf = Math.round((story ? 104 : 86) * sc);
+    ctx.font = "700 " + tf + "px " + FNT; var tl = wrapText(ctx, arNum(p.title), mw);
+    tl.forEach(function(l){ y += tf*1.15; if (draw){ ctx.fillStyle = th.title; ctx.fillText(l, W/2, y); } });
+    if (p.subtitle){ var sf = Math.round((story ? 50 : 42) * sc); ctx.font = "600 " + sf + "px " + FNT; y += 18*sc;
+      wrapText(ctx, arNum(p.subtitle), mw).forEach(function(l){ y += sf*1.3; if (draw){ ctx.fillStyle = tpl === "app" ? th.sub : th.sub; ctx.fillText(l, W/2, y); } }); }
+    if (tpl === "app") y = Math.max(y, H*(story ? 0.36 : 0.42) + 40*sc);
+    y += 50*sc;
+    var itf = Math.round((story ? 48 : 40) * sc);
+    p.items.forEach(function(it, i){
+      ctx.font = "600 " + itf + "px " + FNT; var il = wrapText(ctx, arNum(it), mw - 150*sc), ih = il.length*itf*1.35 + 34*sc;
+      if (draw){
+        ctx.fillStyle = th.pill; rrect(ctx, P - 20*sc, y, mw + 40*sc, ih, 26*sc); ctx.fill();
+        if (tpl === "app"){ ctx.save(); ctx.strokeStyle = "#e3e1f0"; ctx.lineWidth = 2; rrect(ctx, P - 20*sc, y, mw + 40*sc, ih, 26*sc); ctx.stroke(); ctx.restore(); }
+        var bx = W - P - 20*sc + 0 - 30*sc, by = y + ih/2;
+        if (tpl === "board"){ ctx.strokeStyle = th.bullet; ctx.lineWidth = 6*sc; ctx.beginPath(); ctx.moveTo(bx - 16*sc, by); ctx.lineTo(bx - 4*sc, by + 12*sc); ctx.lineTo(bx + 16*sc, by - 14*sc); ctx.stroke(); }
+        else if (tpl === "app"){ ctx.fillStyle = th.bullet; ctx.beginPath(); ctx.arc(bx, by, 24*sc, 0, 6.283); ctx.fill(); ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = "700 " + Math.round(28*sc) + "px " + FNT; ctx.fillText(arNum(i+1), bx, by + 10*sc); }
+        else drawStar(ctx, bx, by, 18*sc, th.bullet);
+        ctx.textAlign = "right"; ctx.font = "600 " + itf + "px " + FNT; ctx.fillStyle = th.pillTxt;
+        var ly = y + 17*sc + itf*1.05; il.forEach(function(l){ ctx.fillText(l, W - P - 80*sc, ly); ly += itf*1.35; });
+        ctx.textAlign = "center";
+      }
+      y += ih + 18*sc;
+    });
+    if (p.cta){ y += 30*sc; var cf = Math.round((story ? 50 : 42) * sc); ctx.font = "700 " + cf + "px " + FNT;
+      var cl = wrapText(ctx, arNum(p.cta), mw - 60*sc), chh = cl.length*cf*1.3 + 40*sc, cwid = Math.min(mw + 40*sc, Math.max.apply(null, cl.map(function(l){ return ctx.measureText(l).width; })) + 100*sc);
+      if (draw){ ctx.fillStyle = th.cta; rrect(ctx, W/2 - cwid/2, y, cwid, chh, chh/2 > 60*sc ? 40*sc : chh/2); ctx.fill(); ctx.fillStyle = th.ctaTxt; var cy = y + 20*sc + cf*1.0; cl.forEach(function(l){ ctx.fillText(l, W/2, cy); cy += cf*1.3; }); }
+      y += chh; }
+    if (p.note){ y += 30*sc; var nf = Math.round((story ? 40 : 34) * sc); ctx.font = "600 " + nf + "px " + FNT;
+      wrapText(ctx, arNum(p.note), mw).forEach(function(l){ y += nf*1.3; if (draw){ ctx.fillStyle = th.sub === "rgba(255,255,255,.9)" ? "#3f3d9e" : th.sub; ctx.fillText(l, W/2, y); } }); }
+    y += 50*sc;
+    var foot = (L.meta.lesson ? "درس " + L.meta.lesson : L.name) + (S.teacher ? "  •  إعداد المعلم " + S.teacher : "");
+    if (draw){ ctx.font = "600 " + Math.round(30*sc) + "px " + FNT; ctx.fillStyle = th.sign; ctx.fillText(arNum(foot), W/2, H - (tpl === "calm" || tpl === "board" ? 90 : 60)); }
+    return y;
+  }
+  var sc = 1; for (var t=0;t<12;t++){ if (layout(sc, false) <= H - 120) break; sc *= 0.92; }
+  layout(sc, true);
+  return cv;
+}
+function renderPoster(L, d, bd, data, st, rerender){
+  var o = st.opts; if (!o.tpl) o.tpl = "sky"; if (!o.size) o.size = "sq";
+  var row = h("div", null, '<div class="mut" style="font-size:13.5px">القالب</div>');
+  POSTER_TPL.forEach(function(t){ var c = h("button", { class: "chip" + (o.tpl === t[0] ? " on" : "") }, t[1]); c.onclick = function(){ o.tpl = t[0]; saveLessons(); rerender(); }; row.appendChild(c); });
+  var row2 = h("div", { style: "margin-top:4px" }, '<div class="mut" style="font-size:13.5px">المقاس</div>');
+  [["sq","مربع (واتساب والموديل)"],["story","طولي (حالة واتساب)"]].forEach(function(t){ var c = h("button", { class: "chip" + (o.size === t[0] ? " on" : "") }, t[1]); c.onclick = function(){ o.size = t[0]; saveLessons(); rerender(); }; row2.appendChild(c); });
+  bd.appendChild(row); bd.appendChild(row2);
+  var cv = drawPoster(L, data, o.tpl, o.size), url = cv.toDataURL("image/png");
+  bd.appendChild(h("img", { src: url, style: "width:100%;border-radius:14px;margin:10px 0;box-shadow:0 4px 16px rgba(30,28,80,.15)" }));
+  var t = h("div", { class: "tools" });
+  t.appendChild(btn("حفظ أو مشاركة الصورة", "pri", function(){ cv.toBlob(function(b){ fileDialog(b, "إعلان_" + safeFile(L.name) + ".png", "صورة الإعلان جاهزة", url); }, "image/png"); }));
+  t.appendChild(btn("أضف البطاقات الجاهزة كبنود", "", function(){
+    var rc = readyCards(L, ["sec","q","sol","test","split","plan","scorm","cscorm"]).map(function(c){ return c.t; });
+    if (!rc.length){ toast("لا توجد بطاقات جاهزة بعد"); return; }
+    var nd = JSON.parse(JSON.stringify(data)); nd.items = rc.slice(0, 6); setData(L, d.k, nd); rerender();
+  }));
+  t.appendChild(btn("تعديل النص يدوياً", "", function(){ posterEdit(L, d, bd, data, rerender); }));
+  bd.appendChild(t);
+}
+function posterEdit(L, d, bd, data, rerender){
+  var nd = JSON.parse(JSON.stringify(data)); bd.innerHTML = "";
+  var e = h("div", { class: "edit-sec" });
+  [["title","العنوان"],["subtitle","السطر الفرعي"],["cta","الدعوة"],["note","ملاحظة (مثل الموعد)"]].forEach(function(f){
+    e.appendChild(h("div", { class: "mut", style: "font-size:13px" }, f[1])); var i = h("input", { value: nd[f[0]] || "" }); i.oninput = function(){ nd[f[0]] = i.value; }; e.appendChild(i);
+  });
+  e.appendChild(h("div", { class: "mut", style: "font-size:13px" }, "البنود (كل بند في سطر)"));
+  var ta = h("textarea", { rows: "5" }); ta.value = nd.items.join("\n"); ta.oninput = function(){ nd.items = ta.value.split("\n").map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 6); }; e.appendChild(ta);
+  bd.appendChild(e);
+  var t = h("div", { class: "tools" });
+  t.appendChild(btn("حفظ التعديل", "pri", function(){ if (!String(nd.title).trim()){ toast("اكتب العنوان"); return; } setData(L, d.k, nd); rerender(); toast("حُفظ"); }));
+  t.appendChild(btn("إلغاء", "", function(){ rerender(); }));
+  bd.appendChild(t);
+}
+
+/* توليد صورة بالذكاء الاصطناعي */
+function aiImage(prompt){
+  var body = { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["TEXT", "IMAGE"] } };
+  return fetch(server(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "image", body: body }) })
+    .then(function(r){ return r.text().then(function(t){ return { status: r.status, t: t }; }); })
+    .then(function(res){
+      var j; try { j = JSON.parse(res.t); } catch(e){ throw new Error("ردّ غير مفهوم من الخادم (" + res.status + ")"); }
+      if (j.error){
+        var m = String(j.error.message || j.error);
+        if (/quota|billing|free|limit|exhausted|not found|not supported|permission|paid/i.test(m)) throw new Error("توليد الصور غير متاح لمفتاحك المجاني حالياً، وقد يحتاج تفعيل الدفع في Google AI Studio. القوالب الجاهزة تعمل دائماً.\n\nالتفاصيل: " + m);
+        throw new Error(m);
+      }
+      var parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+      for (var i=0;i<parts.length;i++){ var dd = parts[i].inlineData || parts[i].inline_data; if (dd && dd.data) return { mime: dd.mimeType || dd.mime_type || "image/png", data: dd.data }; }
+      throw new Error("لم تصل صورة من الذكاء الاصطناعي، جرّب وصفاً آخر.");
+    });
+}
+function b64Blob(b64, mime){ var bin = atob(b64), u = new Uint8Array(bin.length); for (var i=0;i<bin.length;i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: mime }); }
+function aiImageBlock(L){
+  var w = h("div", { class: "card", style: "margin:12px 0 0;padding:10px" }, '<b>توليد صورة بالذكاء الاصطناعي</b><div class="mut" style="font-size:13.5px">اكتب أي وصف تريده. ملاحظة: الكتابة العربية داخل الصور المولّدة قد لا تخرج سليمة، وللنص العربي الدقيق استعمل القوالب.</div>');
+  var ta = h("textarea", { rows: "3", style: "width:100%;margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:8px", placeholder: "مثال: رسم كرتوني لطلاب يقرؤون كتباً تحت شجرة، ألوان زاهية، بلا كتابة" });
+  ta.value = DB.get("imgPrompt", ""); ta.oninput = function(){ DB.set("imgPrompt", ta.value); };
+  var out = h("div");
+  var b = h("button", { class: "btn pri wide", style: "margin-top:8px" }, "ولّد الصورة");
+  b.onclick = function(){
+    var v = ta.value.trim(); if (!v){ toast("اكتب وصف الصورة"); return; }
+    busy(true, "يرسم الذكاء الاصطناعي الصورة…", "قد يستغرق ذلك دقيقة");
+    aiImage(v).then(function(img){
+      busy(false); out.innerHTML = "";
+      var url = "data:" + img.mime + ";base64," + img.data, ext = /jpe?g/.test(img.mime) ? "jpg" : "png";
+      out.appendChild(h("img", { src: url, style: "width:100%;border-radius:12px;margin-top:10px" }));
+      var t = h("div", { class: "tools" });
+      t.appendChild(btn("حفظ أو مشاركة", "pri", function(){ fileDialog(b64Blob(img.data, img.mime), "صورة_" + safeFile(L.name) + "." + ext, "الصورة جاهزة", url); }));
+      out.appendChild(t);
+    }, function(e){ busy(false); alert(e.message); });
+  };
+  w.appendChild(ta); w.appendChild(b); w.appendChild(out);
+  return w;
+}
+
+/* نافذة الحفظ والمشاركة */
+function fileDialog(blob, fname, title, imgUrl){
+  var file = null; try { file = new File([blob], fname, { type: blob.type }); } catch(e){}
+  var box = h("div", { class: "busy show", style: "background:rgba(30,28,70,.55)" });
+  var c = h("div", { class: "card", style: "max-width:380px;width:100%;text-align:center;max-height:90vh;overflow:auto" }, '<h2>' + esc(title) + '</h2>' + (imgUrl ? '<img src="' + imgUrl + '" style="width:100%;max-height:45vh;object-fit:contain;border-radius:10px">' : '') + '<p class="mut">' + esc(fname) + ' (' + arNum(Math.max(1, Math.round(blob.size / 1024))) + ' ك.ب)</p>');
+  var save = h("button", { class: "btn pri wide" }, "حفظ على الهاتف");
+  save.onclick = function(){ var a = h("a", { href: URL.createObjectURL(blob), download: fname }); document.body.appendChild(a); a.click(); a.remove(); };
+  c.appendChild(save);
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })){
+    var sh = h("button", { class: "btn acc wide", style: "margin-top:8px" }, "مشاركة");
+    sh.onclick = function(){ navigator.share({ files: [file], title: fname }).catch(function(){}); };
+    c.appendChild(sh);
+  }
+  var cl = h("button", { class: "btn wide", style: "margin-top:8px" }, "إغلاق"); cl.onclick = function(){ box.remove(); };
+  c.appendChild(cl); box.appendChild(c); document.body.appendChild(box);
+}
+
+/* ---------- السكورم الإبداعي ---------- */
+function cscormWrap(html, pass, title){
+  var shim = "<script>(function(){var api=null;function f(w){var n=0;while(w&&!w.API&&w.parent&&w.parent!==w&&n<12){n++;w=w.parent;}return w&&w.API?w.API:null;}" +
+    "try{api=f(window)||(window.opener?f(window.opener):null);}catch(e){}" +
+    "function g(k){try{return api?String(api.LMSGetValue(k)||''):'';}catch(e){return '';}}function s(k,v){try{if(api)api.LMSSetValue(k,String(v));}catch(e){}}function c(){try{if(api)api.LMSCommit('');}catch(e){}}" +
+    "var t0=Date.now(),best=-1,fin=false;if(api){try{api.LMSInitialize('');}catch(e){}var st=g('cmi.core.lesson_status');if(!st||st==='not attempted')s('cmi.core.lesson_status','incomplete');var b=parseInt(g('cmi.core.score.raw'),10);if(!isNaN(b))best=b;c();}" +
+    "window.SCORM_NAME=function(){var n=g('cmi.core.student_name');if(n.indexOf(',')>-1){var p=n.split(',');n=(p[1]||'').trim()+' '+(p[0]||'').trim();}return n.trim();};" +
+    "window.SCORM_DONE=function(sc){sc=Math.max(0,Math.min(100,Math.round(+sc||0)));if(sc>best)best=sc;s('cmi.core.score.min','0');s('cmi.core.score.max','100');s('cmi.core.score.raw',String(best));s('cmi.core.lesson_status',best>=" + (+pass || 60) + "?'passed':'failed');c();};" +
+    "function z(x){return(x<10?'0':'')+x;}function end(){if(!api||fin)return;fin=true;var q=Math.floor((Date.now()-t0)/1000);s('cmi.core.session_time',z(Math.floor(q/3600))+':'+z(Math.floor(q%3600/60))+':'+z(q%60));s('cmi.core.exit','suspend');c();try{api.LMSFinish('');}catch(e){}}" +
+    "window.addEventListener('pagehide',end);window.addEventListener('beforeunload',end);})();<\/script>";
+  var meta = /<meta[^>]+viewport/i.test(html) ? "" : '<meta name="viewport" content="width=device-width, initial-scale=1">';
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, function(m){ return m + '<meta charset="UTF-8">' + meta + shim; });
+  return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + meta + '<title>' + esc(title) + '</title>' + shim + '</head><body>' + html + '</body></html>';
+}
+function renderCscorm(L, d, bd, data, st){
+  var o = st.opts;
+  bd.appendChild(h("div", { class: "card", style: "margin:0 0 10px" }, '<b>' + esc(data.title) + '</b><div class="mut">نشاط مبتكر من صفحة واحدة، يرسل الدرجة إلى الموديل عند إنهاء التقييم الختامي. درجة النجاح: ' + arNum(o.pass || 60) + '٪</div>'));
+  bd.appendChild(h("div", { class: "info" }, "عاين النشاط قبل التصدير. إن لم يعجبك أو ظهر فيه خلل فاضغط «أعد التوليد» أو اطلب تعديلاً."));
+  var t = h("div", { class: "tools" });
+  t.appendChild(btn("معاينة كما يراها الطالب", "pri", function(){ $("pvFrame").srcdoc = cscormWrap(data.html, o.pass, data.title); $("pv").classList.add("show"); }));
+  t.appendChild(btn("تصدير ملف ZIP للموديل", "pri", function(){
+    var title = data.title + " – " + (L.meta.lesson || L.name), key = "C_" + uid();
+    var files = { "index.html": cscormWrap(data.html, o.pass, title) };
+    files["imsmanifest.xml"] = '<?xml version="1.0" encoding="UTF-8"?>\n<manifest identifier="LessonCards_' + key + '" version="1.0"\n  xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"\n  xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2"\n  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n  xsi:schemaLocation="http://www.imsproject.org/xsd/imscp_rootv1p1p2 imscp_rootv1p1p2.xsd http://www.imsglobal.org/xsd/imsmd_rootv1p2p1 imsmd_rootv1p2p1.xsd http://www.adlnet.org/xsd/adlcp_rootv1p2 adlcp_rootv1p2.xsd">\n' +
+      '  <metadata>\n    <schema>ADL SCORM</schema>\n    <schemaversion>1.2</schemaversion>\n  </metadata>\n  <organizations default="ORG1">\n    <organization identifier="ORG1">\n      <title>' + esc(title) + '</title>\n      <item identifier="ITEM1" identifierref="RES1" isvisible="true">\n        <title>' + esc(title) + '</title>\n        <adlcp:masteryscore>' + (+o.pass || 60) + '</adlcp:masteryscore>\n      </item>\n    </organization>\n  </organizations>\n  <resources>\n    <resource identifier="RES1" type="webcontent" adlcp:scormtype="sco" href="index.html">\n      <file href="index.html"/>\n    </resource>\n  </resources>\n</manifest>\n';
+    fileDialog(makeZip(files), "SCORM_" + safeFile(data.title) + ".zip", "الحزمة جاهزة");
+  }));
+  bd.appendChild(t);
+}
+
+/* ---------- عوالم رحلة السكورم ---------- */
+var SCORM_THEMES = {
+  sky:    { name: "سماء العلم", rep: [] },
+  sea:    { name: "بحر المعرفة", rep: [["سماء العلم","بحر المعرفة"],["بوابة الرحلة","مرفأ الانطلاق"],["برج الأهداف","منارة الأهداف"],["بيت الحكاية","كوخ الحكاية"],["مرصد الملخّص","صدفة الملخّص"],["مدينة الألعاب","جزيرة الألعاب"],["قصر النور","قلعة اللؤلؤ"],["إلى السماء","إلى البحر"],
+            ["#5a3aa8 0%,#2a1d6e 35%,#120c3a 70%,#07051c 100%","#1e8fb8 0%,#0f5a86 35%,#082f52 70%,#031320 100%"],["--night:#0b0826","--night:#031320"],["rgba(124,243,255,.12) 40%,rgba(255,111,145,.1) 55%","rgba(124,243,255,.2) 40%,rgba(120,255,210,.12) 55%"]] },
+  space:  { name: "فضاء الكواكب", rep: [["سماء العلم","فضاء الكواكب"],["بوابة الرحلة","محطة الإطلاق"],["برج الأهداف","كوكب الأهداف"],["بيت الحكاية","مركبة الحكاية"],["مرصد الملخّص","مرصد النجوم"],["مدينة الألعاب","مجرّة الألعاب"],["قصر النور","كوكب النور"],["إلى السماء","إلى الفضاء"],
+            ["#5a3aa8 0%,#2a1d6e 35%,#120c3a 70%,#07051c 100%","#4a2a7e 0%,#1c1040 35%,#06041a 70%,#000000 100%"],["--night:#0b0826","--night:#000000"],["rgba(124,243,255,.12) 40%,rgba(255,111,145,.1) 55%","rgba(180,120,255,.16) 40%,rgba(255,111,180,.14) 55%"]] },
+  forest: { name: "غابة الحكمة", rep: [["سماء العلم","غابة الحكمة"],["بوابة الرحلة","بوابة الغابة"],["برج الأهداف","شجرة الأهداف"],["بيت الحكاية","كوخ الحكاية"],["مرصد الملخّص","عين الملخّص"],["مدينة الألعاب","ساحة الألعاب"],["قصر النور","قصر الحكمة"],["إلى السماء","إلى الغابة"],
+            ["#5a3aa8 0%,#2a1d6e 35%,#120c3a 70%,#07051c 100%","#4f9f5e 0%,#24603a 35%,#0f3521 70%,#05140c 100%"],["--night:#0b0826","--night:#05140c"],["rgba(124,243,255,.12) 40%,rgba(255,111,145,.1) 55%","rgba(200,255,140,.14) 40%,rgba(255,220,120,.1) 55%"]] }
+};
+function applyTheme(files, o){
+  var T = SCORM_THEMES[o && o.theme] || SCORM_THEMES.sky;
+  if (!T.rep.length) return;
+  Object.keys(files).forEach(function(f){
+    if (f === "js/data.js" || f === "imsmanifest.xml") return;
+    T.rep.forEach(function(r){ files[f] = files[f].split(r[0]).join(r[1]); });
+  });
+}
+function themeName(o){ return (SCORM_THEMES[o && o.theme] || SCORM_THEMES.sky).name; }
+
+/* ---------- الاقتراحات ---------- */
+function slimData(data){
+  var c = JSON.parse(JSON.stringify(data));
+  if (c.html) c.html = c.html.slice(0, 4000) + (data.html.length > 4000 ? "…" : "");
+  if (c.lesson) c = { title: c.lesson.title, sections: c.lesson.sections.map(function(s){ return s.name; }), games: "ألعاب ومحطات وبنك أسئلة" };
+  return c;
+}
+function suggestUI(L, d, data, st, run, container, partIdx, partTitle){
+  busy(true, "يبحث الذكاء الاصطناعي عن اقتراحات…");
+  var p = ctx(L) + "\n\nهذه بطاقة «" + d.t + "» الحالية بصيغة JSON:\n" + JSON.stringify(slimData(data)) +
+    (partIdx != null ? "\n\nالمطلوب اقتراحات للجزء رقم " + (partIdx+1) + " («" + partTitle + "») فقط." : "") +
+    "\n\nاقترح من ٤ إلى ٦ إضافات أو تحسينات اختيارية مفيدة لهذه البطاقة، كل اقتراح جملة قصيرة واضحة تصف ما سيُضاف أو يُحسَّن تحديداً، مأخوذة من محتوى البطاقة فقط ومحايدة، ولا تكرر ما هو موجود.\nأخرج JSON بالشكل: {\"suggestions\":[\"اقتراح\"]}";
+  aiCall([{ text: p }], { temp: 0.7 }).then(function(r){
+    busy(false);
+    var list = (r.suggestions || []).map(clean).filter(Boolean);
+    if (!list.length){ toast("لم تصل اقتراحات، أعد المحاولة"); return; }
+    var old = container.querySelector(".sugg"); if (old) old.remove();
+    var box = h("div", { class: "info sugg" }, '<b>اقتراحات اختيارية: اختر ما تريد إضافته</b>');
+    var cbs = [];
+    list.forEach(function(s){ var row = h("label", { class: "check-row" }); var cb = h("input", { type: "checkbox" }); row.appendChild(cb); row.appendChild(h("span", null, esc(arNum(s)))); cbs.push([cb, s]); box.appendChild(row); });
+    var t = h("div", { class: "tools" });
+    t.appendChild(btn("أضف المختار", "pri", function(){
+      var ch = cbs.filter(function(x){ return x[0].checked; }).map(function(x){ return x[1]; });
+      if (!ch.length){ toast("اختر اقتراحاً واحداً على الأقل"); return; }
+      var req = "أضف إلى " + (partIdx != null ? "الجزء رقم " + (partIdx+1) + " («" + partTitle + "») فقط، وأبقِ بقية الأجزاء كما هي حرفياً،" : "البطاقة") + " ما يأتي دون حذف شيء مما فيها:\n- " + ch.join("\n- ");
+      run(editCard(L, d.k, data, req, st.opts), "جارٍ إضافة المختار…");
+    }));
+    t.appendChild(btn("إغلاق", "", function(){ box.remove(); }));
+    box.appendChild(t); container.appendChild(box);
+    try { box.scrollIntoView({ behavior: "smooth", block: "center" }); } catch(e){}
+  }, function(e){ busy(false); alert(e.message); });
 }
 
 /* ================= البداية ================= */
