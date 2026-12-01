@@ -2,9 +2,9 @@
 // يعتمد قائمة نماذج مرتبة ويفضّل النموذج الذي نجح بسرعة في الطلبات القادمة.
 
 const FALLBACK_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-2.0-flash",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
 ];
 
 // يُحفظ في الذاكرة المؤقتة لنسخة الـ Worker الحالية لتسريع الطلبات القادمة
