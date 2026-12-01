@@ -369,7 +369,9 @@ SCREENS.home = function(){
   var r = h("div", { class: "row" });
   r.appendChild(btn("الطلاب والرسائل", "pri", function(){ go("students"); }));
   r.appendChild(btn("الموديل", "pri", function(){ go("moodle"); }));
-  if (MD.logged()) r.appendChild(btn("تقرير الاختبارات", "", function(){ go("mreport"); }));
+  if (MD.logged()) r.appendChild(btn("التقارير", "", function(){ go("mreports"); }));
+  r.appendChild(btn("مكتبتي", "", function(){ go("library"); }));
+  r.appendChild(btn("سجل العمليات", "", function(){ go("ops"); }));
   c.appendChild(r);
   var m = $("main"); m.insertBefore(c, m.children[1] || null);
 };

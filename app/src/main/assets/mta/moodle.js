@@ -12,9 +12,9 @@ var MD = (function(){
     else out.push([pre, typeof o === "boolean" ? (o ? 1 : 0) : o]);
     return out;
   }
-  function ws(fn, params){
+  function ws(fn, params, noRetry){
     if (!st || !st.token) return Promise.reject(new Error("سجّل الدخول إلى الموديل أولاً"));
-    return NET.req({ method: "POST", url: base() + "/webservice/rest/server.php?moodlewsrestformat=json", form: [["wstoken", st.token], ["wsfunction", fn]].concat(flat(params || {}, "")) })
+    return NET.req({ method: "POST", noRetry: !!noRetry, url: base() + "/webservice/rest/server.php?moodlewsrestformat=json", form: [["wstoken", st.token], ["wsfunction", fn]].concat(flat(params || {}, "")) })
       .then(function(r){
         var j; try { j = JSON.parse(r.text); } catch(e){ throw new Error("ردّ غير مفهوم من الموديل (" + r.status + ")"); }
         if (j && j.exception){
@@ -102,7 +102,7 @@ var MD = (function(){
   }
   function submit(F, btnName){
     var pairs = F.fields.slice(); if (btnName){ var b = F.form.querySelector('[name="' + btnName + '"]'); pairs.push([btnName, b ? (b.value || "1") : "1"]); }
-    return NET.req({ method: "POST", url: F.action, form: pairs }).then(function(r){
+    return NET.req({ method: "POST", url: F.action, form: pairs, noRetry: true }).then(function(r){
       var doc = new DOMParser().parseFromString(r.text, "text/html");
       var errs = Array.prototype.map.call(doc.querySelectorAll(".invalid-feedback, .form-control-feedback, span.error"), function(e){ return clean(e.textContent); }).filter(Boolean);
       if (errs.length && F.form.id && doc.getElementById(F.form.id)) throw new Error("رفض الموديل الحفظ: " + errs.slice(0, 3).join(" | "));

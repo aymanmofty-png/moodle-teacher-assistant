@@ -23,6 +23,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.graphics.pdf.PdfRenderer
+import android.app.NotificationManager
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
@@ -84,6 +87,8 @@ class MainActivity : AppCompatActivity() {
     private val pool = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
     private var printRef: WebView? = null
+    private val pdfs = HashMap<String, PdfRenderer>()
+    private var notifAsked = false
 
     private val smsReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -494,6 +499,69 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun htmlToImage(id: String, html: String, width: Int) {
             runOnUiThread { renderHtmlImage(id, html, if (width > 0) width else 1080) }
+        }
+
+        @JavascriptInterface
+        fun pdfLoad(id: String, key: String, b64: String) {
+            pool.execute {
+                try {
+                    val dir = File(cacheDir, "pdf"); dir.mkdirs()
+                    val f = File(dir, key.replace(Regex("[^A-Za-z0-9_]"), "_") + ".pdf")
+                    f.writeBytes(Base64.decode(b64, Base64.DEFAULT))
+                    synchronized(pdfs) { pdfs.remove(key)?.close() }
+                    val r = PdfRenderer(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY))
+                    synchronized(pdfs) { pdfs[key] = r }
+                    cb(id, JSONObject().put("pages", r.pageCount).toString())
+                } catch (e: Throwable) { cb(id, JSONObject().put("error", e.message ?: "error").toString()) }
+            }
+        }
+
+        @JavascriptInterface
+        fun pdfPage(id: String, key: String, index: Int, width: Int) {
+            pool.execute {
+                try {
+                    val r = synchronized(pdfs) { pdfs[key] } ?: throw IllegalStateException("الملف غير مفتوح")
+                    val out = ByteArrayOutputStream()
+                    synchronized(r) {
+                        val p = r.openPage(index)
+                        val w = maxOf(200, minOf(2400, width))
+                        val h = (w.toFloat() * p.height / p.width).toInt()
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(Color.WHITE)
+                        p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        p.close()
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 88, out); bmp.recycle()
+                    }
+                    cb(id, JSONObject().put("b64", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)).toString())
+                } catch (e: Throwable) { cb(id, JSONObject().put("error", e.message ?: "error").toString()) }
+            }
+        }
+
+        @JavascriptInterface
+        fun progress(title: String, text: String, pct: Int) {
+            runOnUiThread {
+                try {
+                    if (!notifAsked && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) { notifAsked = true; askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    if (!ProgressService.running) {
+                        val i = Intent(this@MainActivity, ProgressService::class.java).putExtra("title", title).putExtra("text", text).putExtra("pct", pct)
+                        ContextCompat.startForegroundService(this@MainActivity, i)
+                    } else {
+                        val nm = getSystemService(NotificationManager::class.java)
+                        nm.notify(ProgressService.ID, ProgressService.build(this@MainActivity, title, "$pct٪ – $text", pct, true))
+                    }
+                } catch (_: Throwable) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun progressDone(text: String) {
+            runOnUiThread {
+                try {
+                    stopService(Intent(this@MainActivity, ProgressService::class.java))
+                    val nm = getSystemService(NotificationManager::class.java)
+                    nm.notify(ProgressService.ID + 1, ProgressService.build(this@MainActivity, "مساعد معلم موديل", text, 100, false))
+                } catch (_: Throwable) {}
+            }
         }
 
         @JavascriptInterface
