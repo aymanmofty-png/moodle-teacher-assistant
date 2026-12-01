@@ -2,19 +2,31 @@ package com.aymanmofty.moodleassistant
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.provider.MediaStore
+import android.telephony.SmsManager
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -23,6 +35,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -38,25 +51,55 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.CookieHandler
+import java.net.CookiePolicy
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val HOST = "appassets.androidplatform.net"
         private const val START_URL = "https://$HOST/assets/index.html"
+        private const val SMS_SENT = "com.aymanmofty.moodleassistant.SMS_SENT"
     }
 
     private lateinit var web: WebView
+    private lateinit var root: FrameLayout
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var pickFiles: ActivityResultLauncher<Intent>
     private lateinit var askWrite: ActivityResultLauncher<String>
+    private lateinit var askSms: ActivityResultLauncher<String>
+    private lateinit var askNotif: ActivityResultLauncher<String>
     private var pendingSave: Triple<String, String, ByteArray>? = null
+    private var smsPermCb: String? = null
+    private val pendingSms = HashMap<String, Boolean>()
+    private var smsReq = 1000
+    private val pool = Executors.newFixedThreadPool(4)
+    private val main = Handler(Looper.getMainLooper())
+    private var printRef: WebView? = null
+
+    private val smsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val id = i.getStringExtra("id") ?: return
+            if (pendingSms.remove(id) != null) {
+                val ok = resultCode == Activity.RESULT_OK
+                cb(id, JSONObject().put("ok", ok).put("err", if (ok) "" else "رمز الخطأ $resultCode").toString())
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (CookieHandler.getDefault() == null) CookieHandler.setDefault(java.net.CookieManager(null, CookiePolicy.ACCEPT_ALL))
+        WebView.enableSlowWholeDocumentDraw()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.parseColor("#f4f3fa")
@@ -65,14 +108,13 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = true
         }
 
-        val root = FrameLayout(this)
+        root = FrameLayout(this)
         root.setBackgroundColor(Color.parseColor("#3f3d9e"))
         web = WebView(this)
         web.setBackgroundColor(Color.parseColor("#f4f3fa"))
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
-        // الحواف: شريط الحالة ولوحة المفاتيح لا تغطيان الصفحة
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -81,21 +123,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         pickFiles = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-            val cb = fileCallback ?: return@registerForActivityResult
+            val cbk = fileCallback ?: return@registerForActivityResult
             fileCallback = null
             val data = res.data
-            if (res.resultCode != RESULT_OK || data == null) { cb.onReceiveValue(null); return@registerForActivityResult }
+            if (res.resultCode != RESULT_OK || data == null) { cbk.onReceiveValue(null); return@registerForActivityResult }
             val uris = mutableListOf<Uri>()
             val clip = data.clipData
             if (clip != null) for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
             else data.data?.let { uris.add(it) }
-            cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+            cbk.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
         }
         askWrite = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             val p = pendingSave; pendingSave = null
             if (ok && p != null) saveToDownloads(p.first, p.second, p.third)
             else if (p != null) toast("لم يُسمح بالحفظ، استعمل زر المشاركة")
         }
+        askSms = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            val id = smsPermCb; smsPermCb = null
+            if (id != null) cb(id, JSONObject().put("granted", ok).toString())
+        }
+        askNotif = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        ContextCompat.registerReceiver(this, smsReceiver, IntentFilter(SMS_SENT), ContextCompat.RECEIVER_NOT_EXPORTED)
 
         val loader = WebViewAssetLoader.Builder()
             .setDomain(HOST)
@@ -127,12 +175,11 @@ class MainActivity : AppCompatActivity() {
                 val u = request.url
                 if (u.host == HOST) return false
                 if (!request.isForMainFrame) return false
-                try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: ActivityNotFoundException) {}
+                openExternal(u.toString())
                 return true
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
-                // احتياط للأجهزة التي لا تدعم الحقن المبكر
                 view.evaluateJavascript(SHIM, null)
             }
         }
@@ -144,8 +191,7 @@ class MainActivity : AppCompatActivity() {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
                 val types = params.acceptTypes
-                    .flatMap { it.split(",") }.map { it.trim() }.filter { it.isNotEmpty() }
-                    .ifEmpty { listOf("application/pdf", "image/*") }
+                    .flatMap { it.split(",") }.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith(".") }
                 val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = if (types.size == 1) types[0] else "*/*"
@@ -180,14 +226,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(smsReceiver) } catch (_: Exception) {}
         web.destroy()
         super.onDestroy()
     }
 
     private fun toast(m: String) = runOnUiThread { Toast.makeText(this, m, Toast.LENGTH_LONG).show() }
 
+    private fun cb(id: String, json: String) = runOnUiThread {
+        web.evaluateJavascript("window.MTA_CB&&window.MTA_CB(" + JSONObject.quote(id) + "," + json + ")", null)
+    }
+
+    private fun openExternal(url: String) {
+        try {
+            if (url.startsWith("smsto:") || url.startsWith("sms:")) {
+                val num = url.substringAfter(":").substringBefore("?")
+                val body = if (url.contains("body=")) URLDecoder.decode(url.substringAfter("body="), "UTF-8") else ""
+                startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$num")).putExtra("sms_body", body))
+            } else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            toast("لا يوجد تطبيق لفتح هذا الرابط")
+        }
+    }
+
     /* ===== الحفظ في التنزيلات ===== */
-    private fun saveToDownloads(name: String, mime: String, bytes: ByteArray) {
+    private fun saveToDownloads(name: String, mime: String, bytes: ByteArray, quiet: Boolean = false): Boolean {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val cv = ContentValues().apply {
@@ -207,7 +270,7 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     pendingSave = Triple(name, mime, bytes)
                     runOnUiThread { askWrite.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) }
-                    return
+                    return false
                 }
                 val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 dir.mkdirs()
@@ -215,9 +278,11 @@ class MainActivity : AppCompatActivity() {
                 while (f.exists()) { f = File(dir, name.replace(Regex("(\\.[^.]*)?$"), "($i)$1")); i++ }
                 FileOutputStream(f).use { it.write(bytes) }
             }
-            toast("حُفظ الملف في مجلد التنزيلات (Download):\n$name")
+            if (!quiet) toast("حُفظ الملف في مجلد التنزيلات (Download):\n$name")
+            return true
         } catch (e: Exception) {
             toast("تعذّر الحفظ: ${e.message}")
+            return false
         }
     }
 
@@ -240,6 +305,116 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /* ===== الاتصال بالموديل (بلا قيود CORS، مع حفظ الجلسة) ===== */
+    private fun doHttp(spec: JSONObject): JSONObject {
+        var url = URL(spec.getString("url"))
+        var method = spec.optString("method", "GET")
+        var body: ByteArray? = null
+        var ctype: String? = null
+        val headers = spec.optJSONObject("headers") ?: JSONObject()
+        if (spec.has("multipart")) {
+            val boundary = "----MTA" + System.currentTimeMillis()
+            val out = ByteArrayOutputStream()
+            val parts = spec.getJSONArray("multipart")
+            for (i in 0 until parts.length()) {
+                val p = parts.getJSONObject(i)
+                out.write("--$boundary\r\n".toByteArray())
+                if (p.has("b64")) {
+                    val fname = p.optString("filename", "file").replace("\"", "")
+                    out.write("Content-Disposition: form-data; name=\"${p.getString("name")}\"; filename=\"$fname\"\r\n".toByteArray(Charsets.UTF_8))
+                    out.write("Content-Type: ${p.optString("mime", "application/octet-stream")}\r\n\r\n".toByteArray())
+                    out.write(Base64.decode(p.getString("b64"), Base64.DEFAULT))
+                } else {
+                    out.write("Content-Disposition: form-data; name=\"${p.getString("name")}\"\r\n\r\n".toByteArray(Charsets.UTF_8))
+                    out.write(p.optString("value").toByteArray(Charsets.UTF_8))
+                }
+                out.write("\r\n".toByteArray())
+            }
+            out.write("--$boundary--\r\n".toByteArray())
+            body = out.toByteArray(); ctype = "multipart/form-data; boundary=$boundary"
+        } else if (spec.has("body")) {
+            body = spec.getString("body").toByteArray(Charsets.UTF_8)
+            ctype = if (headers.has("Content-Type")) headers.getString("Content-Type") else "application/x-www-form-urlencoded"
+        }
+        var hops = 0
+        while (true) {
+            val conn = url.openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 30000
+            conn.readTimeout = 180000
+            conn.requestMethod = method
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) MoodleTeacherAssistant/1.0")
+            conn.setRequestProperty("Accept-Language", "ar,en;q=0.8")
+            val keys = headers.keys()
+            while (keys.hasNext()) { val k = keys.next(); if (k != "Content-Type") conn.setRequestProperty(k, headers.getString(k)) }
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", ctype)
+                conn.setFixedLengthStreamingMode(body.size)
+                conn.outputStream.use { it.write(body) }
+            }
+            val code = conn.responseCode
+            val loc = conn.getHeaderField("Location")
+            if (code in 300..399 && loc != null && hops < 12) {
+                hops++
+                url = URL(url, loc)
+                if (code != 307 && code != 308) { method = "GET"; body = null; ctype = null }
+                try { conn.inputStream?.close() } catch (_: Exception) {}
+                conn.disconnect()
+                continue
+            }
+            val stream = try { if (code >= 400) conn.errorStream else conn.inputStream } catch (e: Exception) { conn.errorStream }
+            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+            conn.disconnect()
+            val res = JSONObject().put("status", code).put("url", url.toString())
+            val saveAs = spec.optJSONObject("saveAs")
+            when {
+                saveAs != null && code < 400 -> {
+                    val ok = saveToDownloads(saveAs.optString("name", "file"), saveAs.optString("mime", "application/octet-stream"), bytes, true)
+                    if (ok) res.put("saved", saveAs.optString("name")) else res.put("b64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                }
+                spec.optBoolean("binary") -> res.put("b64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                else -> res.put("text", String(bytes, Charsets.UTF_8))
+            }
+            return res
+        }
+    }
+
+    /* ===== صورة من HTML ===== */
+    private fun renderHtmlImage(id: String, html: String, widthPx: Int) {
+        val w = WebView(this)
+        w.settings.javaScriptEnabled = false
+        w.setBackgroundColor(Color.WHITE)
+        root.addView(w, 0, FrameLayout.LayoutParams(widthPx, 50))
+        var done = false
+        fun fail(msg: String) { try { root.removeView(w); w.destroy() } catch (_: Exception) {}; cb(id, JSONObject().put("error", msg).toString()) }
+        w.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(v: WebView, u: String?) {
+                if (done) return
+                done = true
+                main.postDelayed({
+                    try {
+                        val density = resources.displayMetrics.density
+                        val hPx = minOf(16000, maxOf(200, (v.contentHeight * density).toInt() + 10))
+                        v.layoutParams = FrameLayout.LayoutParams(widthPx, hPx)
+                        v.requestLayout()
+                        main.postDelayed({
+                            try {
+                                val h2 = minOf(16000, maxOf(hPx, (v.contentHeight * density).toInt() + 10))
+                                val bmp = Bitmap.createBitmap(widthPx, h2, Bitmap.Config.ARGB_8888)
+                                val c = Canvas(bmp); c.drawColor(Color.WHITE); v.draw(c)
+                                val out = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 100, out); bmp.recycle()
+                                root.removeView(v); v.destroy()
+                                cb(id, JSONObject().put("b64", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)).toString())
+                            } catch (e: Throwable) { fail(e.message ?: "error") }
+                        }, 700)
+                    } catch (e: Throwable) { fail(e.message ?: "error") }
+                }, 400)
+            }
+        }
+        w.loadDataWithBaseURL("https://$HOST/", html, "text/html", "UTF-8", null)
+    }
+
     inner class Bridge {
         @JavascriptInterface
         fun copy(text: String) {
@@ -260,23 +435,95 @@ class MainActivity : AppCompatActivity() {
             val bytes = Base64.decode(b64, Base64.DEFAULT)
             this@MainActivity.shareFile(safeName(name), mime.ifEmpty { "application/octet-stream" }, bytes, title)
         }
+
+        @JavascriptInterface
+        fun http(id: String, spec: String) {
+            pool.execute {
+                val res = try { doHttp(JSONObject(spec)) } catch (e: Throwable) { JSONObject().put("error", e.message ?: e.toString()) }
+                cb(id, res.toString())
+            }
+        }
+
+        @JavascriptInterface
+        fun smsPermission(id: String) {
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED)
+                cb(id, "{\"granted\":true}")
+            else { smsPermCb = id; runOnUiThread { askSms.launch(Manifest.permission.SEND_SMS) } }
+        }
+
+        @JavascriptInterface
+        fun sendSms(id: String, number: String, text: String) {
+            runOnUiThread {
+                try {
+                    @Suppress("DEPRECATION")
+                    val sm: SmsManager = if (Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else SmsManager.getDefault()
+                    val parts = sm.divideMessage(text)
+                    val intent = Intent(SMS_SENT).setPackage(packageName).putExtra("id", id)
+                    val pi = PendingIntent.getBroadcast(this@MainActivity, smsReq++, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    pendingSms[id] = true
+                    val sent = ArrayList<PendingIntent>(); for (i in 0 until parts.size) sent.add(pi)
+                    sm.sendMultipartTextMessage(number, null, parts, sent, null)
+                    main.postDelayed({ if (pendingSms.remove(id) != null) cb(id, "{\"ok\":false,\"err\":\"لم يصل تأكيد الإرسال\"}") }, 45000)
+                } catch (e: Throwable) {
+                    pendingSms.remove(id)
+                    cb(id, JSONObject().put("ok", false).put("err", e.message ?: "error").toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openUrl(url: String) { runOnUiThread { openExternal(url) } }
+
+        @JavascriptInterface
+        fun printHtml(html: String, title: String) {
+            runOnUiThread {
+                val w = WebView(this@MainActivity); printRef = w
+                var done = false
+                w.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(v: WebView, u: String?) {
+                        if (done) return
+                        done = true
+                        val pm = getSystemService(Context.PRINT_SERVICE) as PrintManager
+                        pm.print(title, v.createPrintDocumentAdapter(title), PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
+                    }
+                }
+                w.loadDataWithBaseURL("https://$HOST/", html, "text/html", "UTF-8", null)
+            }
+        }
+
+        @JavascriptInterface
+        fun htmlToImage(id: String, html: String, width: Int) {
+            runOnUiThread { renderHtmlImage(id, html, if (width > 0) width else 1080) }
+        }
+
+        @JavascriptInterface
+        fun scheduleReminder(id: String, at: String, title: String, text: String) {
+            runOnUiThread {
+                try {
+                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                        askNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                    val i = Intent(this@MainActivity, ReminderReceiver::class.java).putExtra("title", title).putExtra("text", text)
+                    val pi = PendingIntent.getBroadcast(this@MainActivity, id.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toLong(), pi)
+                } catch (e: Throwable) { toast("تعذّر ضبط التنبيه: ${e.message}") }
+            }
+        }
     }
 
     private fun safeName(n: String): String =
         n.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "file" }.take(120)
 }
 
-/* جسر خفيف يُحقن في الصفحة دون تعديل ملف index.html */
+/* جسر خفيف يُحقن في الصفحة */
 private val SHIM = """
 (function(){
   if (window.__mtaShim || !window.MTA) return; window.__mtaShim = true;
   function b64(blob){ return new Promise(function(res, rej){ var r = new FileReader(); r.onload = function(){ res(String(r.result).split(',')[1] || ''); }; r.onerror = rej; r.readAsDataURL(blob); }); }
-  // النسخ إلى الحافظة عبر أندرويد مباشرة
   try {
     var cb = { writeText: function(t){ MTA.copy(String(t)); return Promise.resolve(); } };
     Object.defineProperty(navigator, 'clipboard', { value: cb, configurable: true });
   } catch(e){}
-  // حفظ الملفات المنزّلة عبر رابط مؤقت (blob)
   var oc = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function(){
     var href = this.href || '', name = this.getAttribute('download');
@@ -287,7 +534,6 @@ private val SHIM = """
     }
     return oc.apply(this, arguments);
   };
-  // المشاركة
   navigator.canShare = function(d){ return !!(d && d.files && d.files.length); };
   navigator.share = function(d){
     if (!d || !d.files || !d.files.length) return Promise.reject(new Error('no files'));
@@ -297,14 +543,14 @@ private val SHIM = """
 })();
 """.trimIndent()
 
-/* زر الرجوع: يغلق المعاينة أو النافذة المفتوحة، ثم يرجع داخل التطبيق، وإلا يخرج */
+/* زر الرجوع: يغلق النوافذ المفتوحة والمعاينة، ثم يرجع داخل التطبيق، وإلا يخرج */
 private val BACK_JS = """
 (function(){
   try {
     var pv = document.getElementById('pv');
     if (pv && pv.classList.contains('show')){ document.getElementById('pvClose').click(); return 'h'; }
-    var ov = document.querySelector('body > .busy.show:not(#busy)');
-    if (ov){ ov.remove(); return 'h'; }
+    var ovs = document.querySelectorAll('body > .busy.show:not(#busy)');
+    if (ovs.length){ ovs[ovs.length-1].remove(); return 'h'; }
     var b = document.getElementById('busy');
     if (b && b.classList.contains('show')) return 'h';
     var e = new Event('backbutton', { cancelable: true });
