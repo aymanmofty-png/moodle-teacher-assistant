@@ -206,7 +206,8 @@ var TYPE_COL = { assign: "#c9862b", quiz: "#b0457a", forum: "#2f6f8f", page: "#3
 SCREENS.mcourse = function(cid){
   var m = $("main"); m.innerHTML = '<div class="card"><p class="mut">جارٍ التحميل…</p></div>';
   var multi = !!(SCREENS.mcourse._multi === cid), picked = {};
-  Promise.all([MD.courses(), MD.contents(cid, true)]).then(function(r){
+  var forced = SCREENS.mcourse._force === cid; SCREENS.mcourse._force = null;
+  Promise.all([MD.courses(), MD.contents(cid, forced)]).then(function(r){
     var c = r[0].filter(function(x){ return x.id === cid; })[0] || { name: "المقرر" }, secs = r[1];
     $("ttl").textContent = c.name; m.innerHTML = "";
     var hd = h("div", { class: "card" }, '<b>' + esc(c.name) + '</b>');
@@ -217,6 +218,7 @@ SCREENS.mcourse = function(cid){
     t.appendChild(btn("حذف الأقسام الفارغة", "", function(){ emptySections(cid, secs); }));
     t.appendChild(btn("سجل العمليات", "", function(){ go("ops"); }));
     hd.appendChild(t); m.appendChild(hd);
+    if (typeof cacheStrip === "function") cacheStrip(hd, cid);
     MD.canEdit(cid).then(function(ok){ hd.appendChild(h("div", { class: "mut", style: "color:" + (ok ? "#1d6b3a" : "#b3261e") + ";margin-top:6px" }, ok ? "● لك صلاحية التحرير في هذه الشعبة" : "● لا تملك صلاحية التحرير في هذه الشعبة")); });
     var selSec = PREF.get("selSec_" + cid, null);
     secs.forEach(function(s){
@@ -233,17 +235,12 @@ SCREENS.mcourse = function(cid){
         var info = h("div", { class: "grow" }, '<b style="font-size:14.5px">' + esc(md.name) + '</b><span class="mut"><span style="color:' + col + ';font-weight:700">' + esc(MODNAME[md.modname] || md.modname) + '</span>' + (md.visible ? "" : " • مخفي") + '</span>');
         row.appendChild(info);
         if (!multi){
-          var act = h("select", { class: "btn sm" }); [["","إجراء…"],["edit","تعديل"],["move","نقل لأسبوع آخر"],[md.visible ? "hide" : "show", md.visible ? "إخفاء" : "إظهار"],["del","حذف"]].concat(md.modname === "quiz" || md.modname === "assign" ? [["rep","متابعة الطلاب"]] : []).concat(md.modname === "assign" ? [["grade","تصحيح"]] : []).forEach(function(x){ act.appendChild(h("option", { value: x[0] }, x[1])); });
-          act.onchange = function(){ var v = act.value; act.value = ""; modAction(cid, s, md, v, secs); };
+          var act = h("select", { class: "btn sm" }); [["","إجراء…"],["edit","تعديل"],["move","نقل لأسبوع آخر"],[md.visible ? "hide" : "show", md.visible ? "إخفاء" : "إظهار"],["del","حذف"]].concat(md.modname === "quiz" || md.modname === "assign" ? [["rep","متابعة الطلاب"]] : []).concat(md.modname === "assign" ? [["grade","تصحيح"]] : []).concat([["inapp","عرض في الموديل داخل التطبيق"]]).forEach(function(x){ act.appendChild(h("option", { value: x[0] }, x[1])); });
+          act.onchange = function(){ var v = act.value; act.value = ""; if (v === "inapp"){ openInApp(md.url || (MD.base() + "/mod/" + md.modname + "/view.php?id=" + md.id)); return; } modAction(cid, s, md, v, secs); };
           row.appendChild(act);
         }
         bd.appendChild(row);
-        (md.contents || []).filter(function(f){ return f.type === "file" && f.fileurl; }).forEach(function(f){
-          var fr = h("div", { class: "row", style: "margin:-4px 0 8px;margin-inline-start:30px;font-size:13.5px" }, '<span class="mut">📄 ' + esc(f.filename) + ' (' + arNum(Math.max(1, Math.round((f.filesize || 0) / 1024))) + ' ك.ب)</span>');
-          fr.appendChild(btn("عرض", "pri", function(){ LIB.fromMoodle(f, { course: c.name, section: s.name, view: true }); }));
-          fr.appendChild(btn("حفظ في مكتبتي", "", function(){ LIB.fromMoodle(f, { course: c.name, section: s.name }); }));
-          bd.appendChild(fr);
-        });
+        if (typeof modExtras === "function") modExtras(md, c, s, bd);
       });
       var up = h("button", { class: "btn sm pri", style: "margin-top:6px" }, "ارفع إلى هذا القسم");
       up.onclick = function(){ chooseUploadSource(cid, s.section, s.name); };

@@ -14,7 +14,7 @@ var MD = (function(){
   }
   function ws(fn, params, noRetry){
     if (!st || !st.token) return Promise.reject(new Error("سجّل الدخول إلى الموديل أولاً"));
-    return NET.req({ method: "POST", noRetry: !!noRetry, url: base() + "/webservice/rest/server.php?moodlewsrestformat=json", form: [["wstoken", st.token], ["wsfunction", fn]].concat(flat(params || {}, "")) })
+    return NET.req({ method: "POST", noRetry: !!noRetry, headers: /autologin/.test(fn) ? { "User-Agent": "Mozilla/5.0 (Linux; Android 14) MoodleMobile 4.4" } : {}, url: base() + "/webservice/rest/server.php?moodlewsrestformat=json", form: [["wstoken", st.token], ["wsfunction", fn]].concat(flat(params || {}, "")) })
       .then(function(r){
         var j; try { j = JSON.parse(r.text); } catch(e){ throw new Error("ردّ غير مفهوم من الموديل (" + r.status + ")"); }
         if (j && j.exception){

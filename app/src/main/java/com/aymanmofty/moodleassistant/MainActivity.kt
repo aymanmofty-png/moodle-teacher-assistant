@@ -42,6 +42,11 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.view.Gravity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -89,6 +94,10 @@ class MainActivity : AppCompatActivity() {
     private var printRef: WebView? = null
     private val pdfs = HashMap<String, PdfRenderer>()
     private var notifAsked = false
+    private var browser: LinearLayout? = null
+    private var browserWeb: WebView? = null
+    private var unlockedUntil = 0L
+    private var pendingOpen: String? = null
 
     private val smsReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -186,6 +195,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 view.evaluateJavascript(SHIM, null)
+                pendingOpen?.let { o -> pendingOpen = null; main.postDelayed({ web.evaluateJavascript("try{go(" + JSONObject.quote(o) + ")}catch(e){}", null) }, 900) }
             }
         }
 
@@ -215,14 +225,86 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                browserWeb?.let { b -> if (b.canGoBack()) b.goBack() else closeBrowser(); return }
                 web.evaluateJavascript(BACK_JS) { r ->
                     if (r != null && r.contains("x")) finish()
                 }
             }
         })
 
+        pendingOpen = intent?.getStringExtra("open")
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl(START_URL)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("open")?.let { o -> web.evaluateJavascript("try{go(" + JSONObject.quote(o) + ")}catch(e){}", null) }
+    }
+
+    /* ===== متصفح داخلي للأنشطة (بجلسة دخول تلقائي) ===== */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openBrowser(url: String) {
+        closeBrowser()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE) }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Color.parseColor("#3f3d9e")); gravity = Gravity.CENTER_VERTICAL; setPadding(16, 8, 16, 8) }
+        val title = TextView(this).apply { setTextColor(Color.WHITE); textSize = 15f; text = "عرض داخل التطبيق"; maxLines = 1 }
+        fun b(t: String, f: () -> Unit) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#f2b84b")); textSize = 18f; setPadding(24, 8, 24, 8); setOnClickListener { f() } }
+        val w = WebView(this)
+        bar.addView(b("✕") { closeBrowser() })
+        bar.addView(b("→") { if (w.canGoBack()) w.goBack() else closeBrowser() })
+        bar.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(b("↗") { openExternal(w.url ?: url) })
+        w.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; mediaPlaybackRequiresUserGesture = false; builtInZoomControls = true; displayZoomControls = false; useWideViewPort = true; loadWithOverviewMode = true }
+        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        w.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(v: WebView, u: String?) { title.text = v.title ?: "" }
+            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                val s = r.url.scheme ?: ""
+                if (s == "http" || s == "https") return false
+                openExternal(r.url.toString()); return true
+            }
+        }
+        w.webChromeClient = WebChromeClient()
+        w.setDownloadListener { u, _, _, _, _ -> openExternal(u) }
+        box.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        box.addView(w, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(box, FrameLayout.LayoutParams(-1, -1))
+        browser = box; browserWeb = w
+        w.loadUrl(url)
+    }
+
+    private fun closeBrowser() {
+        browserWeb?.let { try { it.stopLoading(); it.destroy() } catch (_: Throwable) {} }
+        browser?.let { root.removeView(it) }
+        browser = null; browserWeb = null
+    }
+
+    /* ===== بوابة البصمة أو قفل الشاشة ===== */
+    private fun authThen(reason: String, ok: () -> Unit, fail: (String) -> Unit) {
+        if (System.currentTimeMillis() < unlockedUntil) { ok(); return }
+        val auths = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val can = BiometricManager.from(this).canAuthenticate(auths)
+        if (can == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED || can == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE || can == BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE) {
+            /* الهاتف بلا قفل: لا يمكن الحماية أكثر من ذلك */
+            toast("ننصح بضبط قفل شاشة للهاتف لحماية هذه البيانات"); ok(); return
+        }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlockedUntil = System.currentTimeMillis() + 120000; ok() }
+            override fun onAuthenticationError(code: Int, msg: CharSequence) { fail(msg.toString()) }
+        })
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("تأكيد هويتك").setSubtitle(reason).setAllowedAuthenticators(auths).build())
+    }
+
+    /* ===== فتح ملف في تطبيق آخر ===== */
+    private fun openWithApp(name: String, mime: String, bytes: ByteArray) {
+        try {
+            val dir = File(cacheDir, "open").apply { mkdirs() }
+            val f = File(dir, safeName(name)); FileOutputStream(f).use { it.write(bytes) }
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+            val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime.ifEmpty { "application/octet-stream" }).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(Intent.createChooser(i, "افتح بـ"))
+        } catch (e: Throwable) { toast("لا يوجد تطبيق لفتح هذا الملف") }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -563,6 +645,44 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Throwable) {}
             }
         }
+
+        @JavascriptInterface
+        fun secretPut(k: String, v: String) { try { Secure.put(this@MainActivity, k, v) } catch (e: Throwable) { toast("تعذّر الحفظ المشفّر: ${e.message}") } }
+
+        @JavascriptInterface
+        fun secretDel(k: String) { Secure.del(this@MainActivity, k) }
+
+        @JavascriptInterface
+        fun secretAppend(k: String, json: String) { try { Secure.append(this@MainActivity, k, json) } catch (_: Throwable) {} }
+
+        @JavascriptInterface
+        fun secretGet(id: String, k: String, auth: Boolean, reason: String) {
+            val give = { cb(id, JSONObject().put("value", Secure.get(this@MainActivity, k) ?: JSONObject.NULL).toString()) }
+            if (!auth) { pool.execute { give() }; return }
+            runOnUiThread { authThen(reason, { pool.execute { give() } }, { m -> cb(id, JSONObject().put("error", "لم يتم التحقق: $m").toString()) }) }
+        }
+
+        @JavascriptInterface
+        fun openFile(name: String, mime: String, b64: String) {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            runOnUiThread { openWithApp(name, mime, bytes) }
+        }
+
+        @JavascriptInterface
+        fun openBrowser(url: String) { runOnUiThread { this@MainActivity.openBrowser(url) } }
+
+        @JavascriptInterface
+        fun bgConfig(json: String) {
+            try {
+                BgWorker.configure(this@MainActivity, json)
+                if (Build.VERSION.SDK_INT >= 33 && !notifAsked && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    notifAsked = true; runOnUiThread { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                }
+            } catch (_: Throwable) {}
+        }
+
+        @JavascriptInterface
+        fun bgDisable() { try { BgWorker.disable(this@MainActivity) } catch (_: Throwable) {} }
 
         @JavascriptInterface
         fun scheduleReminder(id: String, at: String, title: String, text: String) {

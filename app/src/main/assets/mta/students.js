@@ -115,7 +115,7 @@ function intlPhone(p){
   return cc + d;
 }
 function localPhone(p){ var d = digits(p); if (!d) return ""; if (d.length === 9 && d[0] === "5") return "0" + d; return d; }
-function openMessages(list, title){ go("msgs", { list: list, title: title }); }
+function openMessages(list, title, o){ go("msgs", Object.assign({ list: list, title: title }, o || {})); }
 
 SCREENS.msgs = function(arg){
   arg = arg || { list: [] };
@@ -125,7 +125,7 @@ SCREENS.msgs = function(arg){
   var c = h("div", { class: "card" }, '<h2>' + esc(arg.title || "الطلاب") + '</h2><div class="mut">' + arNum(list.length) + ' طالباً، منهم ' + arNum(list.filter(function(x){ return digits(x.phone); }).length) + ' لهم رقم هاتف</div>');
   m.appendChild(c);
   var tf = h("label", { class: "field" }, '<span>نص الرسالة (اضغط الخانات لإدراجها)</span>');
-  var ta = h("textarea", { rows: "5" }); ta.value = PREF.get("msgTpl", "الطالب {الاسم الأول} {العائلة}، نرجو منك حل الاختبار على الموديل في أقرب وقت. إعداد المعلم " + (S.teacher || ""));
+  var tk = arg.tplKey || "msgTpl"; var ta = h("textarea", { rows: arg.tplKey ? "7" : "5" }); ta.value = arg.tplKey ? PREF.get(tk, arg.tplDef) : PREF.get("msgTpl", "الطالب {الاسم الأول} {العائلة}، نرجو منك حل الاختبار على الموديل في أقرب وقت. إعداد المعلم " + (S.teacher || ""));
   tf.appendChild(ta); c.appendChild(tf);
   var chips = h("div"); PH.forEach(function(p){ var b = h("button", { class: "chip" }, p[0]); b.onclick = function(){ var s = ta.selectionStart || ta.value.length; ta.value = ta.value.slice(0, s) + p[0] + " " + ta.value.slice(s); ta.oninput(); }; chips.appendChild(b); });
   c.appendChild(chips);
@@ -148,7 +148,8 @@ SCREENS.msgs = function(arg){
   var d2 = h("div", null, '<label>مفتاح الدولة لواتساب</label>'); d2.appendChild(cc);
   opt.appendChild(d1); opt.appendChild(d2); c.appendChild(opt);
   var pv = h("div", { class: "card" }); m.appendChild(pv);
-  ta.oninput = function(){ PREF.set("msgTpl", ta.value); drawList(); };
+  ta.oninput = function(){ PREF.set(tk, ta.value); drawList(); };
+  if (arg.tplDef) c.appendChild(btn("استعادة النص الافتراضي", "", function(){ ta.value = arg.tplDef; ta.oninput(); }));
   function msgOf(s){ return s.custom != null ? s.custom : fillMsg(ta.value, s); }
   function drawList(){
     pv.innerHTML = '<div class="row" style="justify-content:space-between"><b>معاينة الرسائل</b><span class="mut">' + arNum(list.filter(function(x){ return x.on; }).length) + ' محددة</span></div>';
@@ -190,7 +191,7 @@ function autoSms(sel, msgOf){
       if (i >= sel.length){ lg.add("انتهى: أُرسلت " + arNum(okN) + " من " + arNum(sel.length), true); return; }
       var s = sel[i++];
       NET.call("sendSms", [localPhone(s.phone), msgOf(s)]).then(function(r){
-        if (r && r.ok){ okN++; lg.add("✓ " + (s.name || s.phone), true); } else lg.add("✗ " + (s.name || s.phone) + " " + ((r && r.err) || ""), false);
+        if (r && r.ok){ okN++; if (typeof msgLog === "function") msgLog(s, msgOf(s), "sms"); lg.add("✓ " + (s.name || s.phone), true); } else lg.add("✗ " + (s.name || s.phone) + " " + ((r && r.err) || ""), false);
         setTimeout(next, 3500);
       });
     })();
@@ -207,6 +208,7 @@ function stepSend(sel, msgOf, kind){
     t.appendChild(btn(kind === "wa" ? "افتح واتساب" : "افتح الرسائل", "pri", function(){
       var url = kind === "wa" ? "https://wa.me/" + intlPhone(s.phone) + "?text=" + encodeURIComponent(msgOf(s)) : "smsto:" + localPhone(s.phone) + "?body=" + encodeURIComponent(msgOf(s));
       if (window.MTA && MTA.openUrl) MTA.openUrl(url); else window.open(url, "_blank");
+      if (typeof msgLog === "function") msgLog(s, msgOf(s), kind);
     }));
     t.appendChild(btn("التالي ←", "", function(){ i++; draw(); }));
     t.appendChild(btn("السابق", "", function(){ if (i) i--; draw(); }));

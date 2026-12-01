@@ -103,7 +103,7 @@ var TASK = (function(){
     ui.retryB.classList.toggle("hidden", run || !cur.steps.some(function(s){ return s.status === "fail"; }) || cur.secret);
   }
   function open(o){
-    if (ui && document.body.contains(ui.box)) return;
+    if (ui && document.body.contains(ui.box)){ if (ui.o === o) return; ui.box.remove(); }
     ui = null;
     var body = h("div");
     var barW = h("div", { style: "background:#ecebfb;border-radius:10px;height:14px;overflow:hidden;margin:6px 0" }), bar = h("div", { style: "background:#3f3d9e;height:100%;width:0;transition:width .3s" });
@@ -115,7 +115,7 @@ var TASK = (function(){
     var box = h("div", { class: "busy show task", style: "background:rgba(30,28,70,.55);z-index:95;padding:12px" });
     var c = h("div", { class: "card", style: "max-width:560px;width:100%;margin:auto;text-align:start" }, '<h2>' + esc(o.title) + '</h2>');
     c.appendChild(body); c.appendChild(t); box.appendChild(c); document.body.appendChild(box);
-    ui = { box: box, bar: bar, pc: pc, note: note, list: list, stopB: stopB, retryB: retryB };
+    ui = { o: o, box: box, bar: bar, pc: pc, note: note, list: list, stopB: stopB, retryB: retryB };
     function close(){ box.remove(); ui = null; paint(); }
     minB.onclick = close;
     minB.textContent = o.state === "run" ? "تصغير" : "إغلاق";

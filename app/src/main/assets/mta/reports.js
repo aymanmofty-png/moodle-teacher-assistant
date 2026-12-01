@@ -36,7 +36,7 @@ function runReport(id, cids){
       var cols = parts[0].cols; parts.forEach(function(p){ p.cols.forEach(function(c){ if (cols.indexOf(c) < 0) cols.push(c); }); });
       var rows = [], colors = {}; parts.forEach(function(p){ rows = rows.concat(p.rows); Object.assign(colors, p.colors || {}); });
       busy(false);
-      go("rview", { view: { cols: cols, rows: rows, colors: colors, title: R.name + (cids.length === 1 ? " – " + cname(cids[0]) : "") }, kind: id, legend: parts[0].legend });
+      go("rview", { view: { cols: cols, rows: rows, colors: colors, title: R.name + (cids.length === 1 ? " – " + cname(cids[0]) : "") }, kind: id, legend: parts[0].legend, at: Date.now() });
     });
   }).catch(function(e){ busy(false); alert(e.message); });
 }
@@ -103,7 +103,7 @@ SCREENS.mreports = function(){
     var sv = h("div", { class: "card" }, '<h2>التقارير المحفوظة</h2>'), list = DB.get("savedReps", []);
     if (!list.length) sv.appendChild(h("p", { class: "mut" }, "لا توجد تقارير محفوظة."));
     list.slice().reverse().forEach(function(x){ var it = h("div", { class: "list-item" }, '<div class="grow"><b>' + esc(x.title) + '</b><span class="mut">' + esc(new Date(x.at).toLocaleString("ar")) + ' • ' + arNum(x.n) + ' صفاً</span></div>');
-      it.appendChild(btn("فتح", "pri", function(){ BIG.get("rep_" + x.id).then(function(v){ if (v) go("rview", { view: v.view, kind: v.kind, legend: v.legend, saved: x.id }); }); }));
+      it.appendChild(btn("فتح", "pri", function(){ BIG.get("rep_" + x.id).then(function(v){ if (v) go("rview", { view: v.view, kind: v.kind, legend: v.legend, saved: x.id, savedAt: v.at || x.at }); }); }));
       it.appendChild(btn("حذف", "", function(){ DB.set("savedReps", DB.get("savedReps", []).filter(function(y){ return y.id !== x.id; })); BIG.del("rep_" + x.id); it.remove(); }));
       sv.appendChild(it); });
     m.appendChild(sv);
@@ -123,7 +123,7 @@ SCREENS.rview = function(arg){
     var t = h("div", { class: "tools" });
     t.appendChild(btn("راسلهم", "pri", function(){ openMessages(view.rows.map(function(r){ return { name: r["الاسم"], first: r.__first, last: r.__last, id: r["الهوية"], phone: r["الهاتف"] }; }), view.title); }));
     ["xlsx","pdf","image"].forEach(function(f){ t.appendChild(btn({ xlsx: "Excel", pdf: "PDF", image: "صورة" }[f], "", function(){ exportTable(f, view.title, new Date().toLocaleDateString("ar"), view.cols, view.rows, rc, legend); })); });
-    t.appendChild(btn("احفظ داخل التطبيق", "", function(){ var id = uid(); BIG.set("rep_" + id, { view: view, kind: arg.kind, legend: legend }).then(function(){ var l = DB.get("savedReps", []); l.push({ id: id, title: view.title, at: Date.now(), n: view.rows.length }); DB.set("savedReps", l); toast("حُفظ التقرير"); }); }));
+    t.appendChild(btn("احفظ داخل التطبيق", "", function(){ var id = uid(); BIG.set("rep_" + id, { view: view, kind: arg.kind, legend: legend, at: arg.at || Date.now() }).then(function(){ var l = DB.get("savedReps", []); l.push({ id: id, title: view.title, at: arg.at || Date.now(), n: view.rows.length }); DB.set("savedReps", l); toast("حُفظ التقرير"); }); }));
     t.appendChild(btn("احفظه كشفاً في «الطلاب والرسائل»", "", function(){
       var cols = view.cols.slice(), rows = view.rows.map(function(r){ var o = {}; cols.forEach(function(c){ o[c] = r[c] == null ? "" : String(r[c]); }); return o; });
       CLASSES.push({ id: uid(), name: view.title, cols: cols, rows: rows, map: guessMap(cols), created: Date.now() }); saveClasses(); toast("أُضيف إلى كشوفك");
@@ -208,7 +208,7 @@ function bulkPasswords(rows){
   var b = h("div"), rule = h("select"), extra = h("input", { dir: "ltr", placeholder: "النص الإضافي (حسب القاعدة)", value: PREF.get("pwExtra", "") });
   [["id","رقم الهوية"],["idx","رقم الهوية + نص"],["user","اسم المستخدم"],["userx","اسم المستخدم + نص"],["rand","٦ أرقام عشوائية"],["fixed","نص ثابت للجميع"]].forEach(function(x){ rule.appendChild(h("option", { value: x[0] }, x[1])); });
   rule.value = PREF.get("pwRule", "id");
-  b.appendChild(h("p", { class: "mut" }, "حدّد القاعدة، ثم راجع كلمة كل طالب وعدّلها إن شئت. لا تُحفظ كلمات المرور في التطبيق، ولا تُرسل إلى الذكاء الاصطناعي."));
+  b.appendChild(h("p", { class: "mut" }, "حدّد القاعدة، ثم راجع كلمة كل طالب وعدّلها إن شئت. لا تُرسل كلمات المرور إلى الذكاء الاصطناعي، وتُحفظ فقط في سجلك المشفّر على الهاتف (إن كان مفعّلاً)."));
   var w1 = h("label", { class: "field" }, '<span>القاعدة</span>'); w1.appendChild(rule); b.appendChild(w1); b.appendChild(extra);
   var list = h("div"), items = rows.map(function(r){ return { r: r, on: true, pass: "" }; }); b.appendChild(list);
   function fill(){ items.forEach(function(x){ var p = genPass(rule.value, x.r, extra.value); x.defer = p === null; x.pass = p === null ? "" : p; }); draw(); }
@@ -223,10 +223,8 @@ function bulkPasswords(rows){
     if (!confirm("تغيير كلمات مرور " + arNum(sel.length) + " طالباً في الموديل؟")) return false;
     TASK.start("تغيير كلمات المرور (" + arNum(sel.length) + ")", sel.map(function(x){ return { type: "pwd", label: x.r["الاسم"], spec: { uid: x.r.__uid, cid: x.r.__cid, pass: x.pass, deferUser: !!x.defer, extra: extra.value } }; }), { secret: true, done: function(o){
       var okd = sel.filter(function(x, i){ if (o.steps[i].spec){ x.pass = o.steps[i].spec.pass || x.pass; x.user = o.steps[i].spec.user; } return o.steps[i].status === "ok"; });
-      if (okd.length && confirm("تغيّرت " + arNum(okd.length) + " كلمة مرور. هل ترسل لكل طالب كلمته الجديدة برسالة؟")){
-        openMessages(okd.map(function(x){ return { name: x.r["الاسم"], first: x.r.__first, last: x.r.__last, id: x.r["الهوية"], phone: x.r["الهاتف"], user: x.user || x.r["اسم المستخدم"] || "", pass: x.pass }; }), "كلمات المرور الجديدة");
-        setTimeout(function(){ var ta = document.querySelector("#main textarea"); if (ta && !/كلمة المرور/.test(ta.value)){ ta.value = "الطالب {الاسم الأول} {العائلة}، اسم المستخدم: {اسم المستخدم} وكلمة المرور الجديدة: {كلمة المرور}"; ta.oninput(); } }, 300);
-      }
+      if (okd.length && confirm("تغيّرت " + arNum(okd.length) + " كلمة مرور. هل ترسل لكل طالب بياناته الجديدة برسالة؟"))
+        openCreds(okd.map(function(x){ return { uid: x.r.__uid, name: x.r["الاسم"], first: x.r.__first, last: x.r.__last, id: x.r["الهوية"], phone: x.r["الهاتف"], user: x.user || x.r["اسم المستخدم"] || "", pass: x.pass }; }));
     } });
   } }, { t: "إلغاء" }]);
 }
