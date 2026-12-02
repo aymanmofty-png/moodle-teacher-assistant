@@ -126,7 +126,7 @@ SCREENS.rview = function(arg){
     t.appendChild(btn("احفظ داخل التطبيق", "", function(){ var id = uid(); BIG.set("rep_" + id, { view: view, kind: arg.kind, legend: legend, at: arg.at || Date.now() }).then(function(){ var l = DB.get("savedReps", []); l.push({ id: id, title: view.title, at: arg.at || Date.now(), n: view.rows.length }); DB.set("savedReps", l); toast("حُفظ التقرير"); }); }));
     t.appendChild(btn("احفظه كشفاً في «الطلاب والرسائل»", "", function(){
       var cols = view.cols.slice(), rows = view.rows.map(function(r){ var o = {}; cols.forEach(function(c){ o[c] = r[c] == null ? "" : String(r[c]); }); return o; });
-      CLASSES.push({ id: uid(), name: view.title, cols: cols, rows: rows, map: guessMap(cols), created: Date.now() }); saveClasses(); toast("أُضيف إلى كشوفك");
+      CLASSES.push({ id: uid(), name: view.title, cols: cols, rows: rows, map: (typeof contentMap === "function" ? contentMap({ cols: cols, rows: rows }, guessMap(cols)) : guessMap(cols)), created: Date.now(), at: Date.now(), src: "من الموديل" }); saveClasses(); toast("أُضيف إلى كشوفك");
     }));
     if (view.rows.some(function(r){ return r.__uid; })){
       t.appendChild(btn("تغيير كلمات المرور", "", function(){ bulkPasswords(view.rows.filter(function(r){ return r.__uid; })); }));

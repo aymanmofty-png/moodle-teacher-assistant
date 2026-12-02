@@ -507,6 +507,7 @@ function splitPhones(p){
   var groups = String(p || "").split(/[^0-9٠-٩+]+/).map(digits).filter(Boolean), out = [], cur = "";
   groups.forEach(function(g){ cur += g; if (cur.length >= 9){ out.push(cur); cur = ""; } });
   if (cur){ if (out.length && cur.length < 7) out[out.length - 1] += cur; else out.push(cur); }
+  out = out.map(function(x){ return /^5\d{8}$/.test(x) ? "0" + x : x; });
   return out.filter(function(x, i){ return x.length >= 7 && out.indexOf(x) === i; });
 }
 (function(){

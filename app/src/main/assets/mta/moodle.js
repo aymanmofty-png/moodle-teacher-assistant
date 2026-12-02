@@ -438,11 +438,13 @@ SCREENS.moodle = function(){
   t.appendChild(btn("تسجيل الخروج", "", function(){ if (confirm("تسجيل الخروج من الموديل؟")){ MD.logout(); SCREENS.moodle(); } }));
   hd.appendChild(t); m.appendChild(hd);
   var lc = h("div", { class: "card" }, '<h2>مقرراتي وشعبي</h2><p class="mut">جارٍ التحميل…</p>'); m.appendChild(lc);
-  MD.courses(true).then(function(cs){
+  var drawC = function(cs){
     lc.innerHTML = '<h2>مقرراتي وشعبي</h2>';
     cs.forEach(function(c){ var it = h("div", { class: "list-item" }, '<div class="grow"><b>' + esc(c.name) + '</b><span class="mut">' + esc(c.short) + '</span></div>'); it.appendChild(btn("فتح", "pri", function(){ go("mcourse", c.id); })); lc.appendChild(it); });
     if (!cs.length) lc.appendChild(h("p", { class: "mut" }, "لا توجد مقررات."));
-  }, function(e){ lc.innerHTML = '<div class="alert">' + esc(e.message) + '</div>'; });
+  };
+  var tok0 = CUR;
+  MD.courses().then(function(cs){ drawC(cs); if (Date.now() - ((window.MCACHE && MCACHE.courses && MCACHE.courses.t) || 0) > 3 * 3600000) MD.courses(true).then(function(c2){ if (CUR === tok0 && document.body.contains(lc)) drawC(c2); }, function(){}); }, function(e){ lc.innerHTML = '<div class="alert">' + esc(e.message) + '</div>'; });
 };
 function showQueue(){
   var q = mqueue(), b = h("div");

@@ -59,6 +59,7 @@ class BgWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
             val courses = cfg.getJSONArray("courses")
             val lines = mutableListOf<String>()
             var total = 0
+            var target: String? = null
             for (i in 0 until courses.length()) {
                 val co = courses.getJSONObject(i)
                 val r = ws(base, token, "core_course_get_updates_since", listOf("courseid" to co.getInt("id").toString(), "since" to since.toString()))
@@ -66,11 +67,12 @@ class BgWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
                 val ins = r.optJSONArray("instances") ?: continue
                 var subs = 0; var att = 0; var forum = 0; var added = 0
                 for (j in 0 until ins.length()) {
-                    val u = ins.getJSONObject(j).optJSONArray("updates") ?: continue
+                    val inst = ins.getJSONObject(j)
+                    val u = inst.optJSONArray("updates") ?: continue
                     for (k in 0 until u.length()) {
                         val x = u.getJSONObject(k); val n = x.optJSONArray("itemids")?.length() ?: 0
                         when (x.optString("name")) {
-                            "usersubmissions" -> subs += maxOf(1, n)
+                            "usersubmissions" -> { subs += maxOf(1, n); if (target == null && inst.optString("contextlevel") == "module") target = JSONObject().put("s", "mgrade").put("cid", co.getInt("id")).put("cmid", inst.getInt("id")).toString() }
                             "userattempts" -> att += maxOf(1, n)
                             "discussions", "posts" -> forum += maxOf(1, n)
                             "configuration", "contentfiles" -> added++
@@ -85,16 +87,16 @@ class BgWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
                 if (parts.isNotEmpty()) { lines.add(co.optString("name") + ": " + parts.joinToString("، ")); total += subs + att + forum + added }
             }
             cfg.put("since", now); Secure.put(applicationContext, "bgcfg", cfg.toString())
-            if (lines.isNotEmpty()) notifyNews(lines, total)
+            if (lines.isNotEmpty()) notifyNews(lines, total, target)
             Result.success()
         } catch (e: Throwable) { Result.retry() }
     }
 
-    private fun notifyNews(lines: List<String>, total: Int) {
+    private fun notifyNews(lines: List<String>, total: Int, target: String?) {
         val ctx = applicationContext; val ch = "mta_news"
         if (Build.VERSION.SDK_INT >= 26)
             ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(ch, "ما الجديد في الموديل", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(ctx, 77, Intent(ctx, MainActivity::class.java).putExtra("open", "moodle").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        val open = PendingIntent.getActivity(ctx, 77, Intent(ctx, MainActivity::class.java).putExtra("open", target ?: "moodle").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val st = NotificationCompat.InboxStyle(); lines.take(6).forEach { st.addLine(it) }
         val n = NotificationCompat.Builder(ctx, ch)

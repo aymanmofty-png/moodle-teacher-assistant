@@ -196,7 +196,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 view.evaluateJavascript(SHIM, null)
-                pendingOpen?.let { o -> pendingOpen = null; main.postDelayed({ web.evaluateJavascript("try{go(" + JSONObject.quote(o) + ")}catch(e){}", null) }, 900) }
+                pendingOpen?.let { o -> pendingOpen = null; main.postDelayed({ web.evaluateJavascript("try{openFromNotif(" + JSONObject.quote(o) + ")}catch(e){try{go('moodle')}catch(x){}}", null) }, 1200) }
             }
         }
 
@@ -240,7 +240,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra("open")?.let { o -> web.evaluateJavascript("try{go(" + JSONObject.quote(o) + ")}catch(e){}", null) }
+        intent.getStringExtra("open")?.let { o -> web.evaluateJavascript("try{openFromNotif(" + JSONObject.quote(o) + ")}catch(e){try{go('moodle')}catch(x){}}", null) }
     }
 
     /* ===== متصفح داخلي للأنشطة (بجلسة دخول تلقائي) ===== */
@@ -680,6 +680,19 @@ class MainActivity : AppCompatActivity() {
                     notifAsked = true; runOnUiThread { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
                 }
             } catch (_: Throwable) {}
+        }
+
+        @JavascriptInterface
+        fun netType(): String {
+            return try {
+                val cm = getSystemService(android.net.ConnectivityManager::class.java)
+                val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "none"
+                when {
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "wifi"
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+                    else -> "other"
+                }
+            } catch (_: Throwable) { "none" }
         }
 
         @JavascriptInterface
