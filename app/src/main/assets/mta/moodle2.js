@@ -233,8 +233,10 @@ SCREENS.mcourse = function(cid){
       var box = h("div", { class: "det", style: "border-inline-start:6px solid " + (isSel ? "#b3261e" : "#3f3d9e") });
       box.innerHTML = '<div class="hd" style="' + (isSel ? "background:#3f3d9e;color:#fff" : "background:#efeefb") + '"><span class="t" style="font-size:16.5px">' + esc(s.name || ("القسم " + s.section)) + (isSel ? ' <span style="font-size:12px;background:#b3261e;border-radius:10px;padding:1px 8px">المختار</span>' : '') + '</span><span class="st">' + arNum((s.modules || []).length) + '</span></div><div class="bd"></div>';
       var bd = box.querySelector(".bd");
-      box.querySelector(".hd").onclick = function(){ var o = !box.classList.contains("open"); document.querySelectorAll("#main .det.open").forEach(function(x){ x.classList.remove("open"); }); if (o){ box.classList.add("open"); if (selSec !== s.id){ PREF.set("selSec_" + cid, s.id); SCREENS.mcourse(cid); } } };
-      if (isSel) box.classList.add("open");
+      var OPN = (window.OPEN_SECS = window.OPEN_SECS || {})[cid] = (window.OPEN_SECS[cid] || {});
+      if (window.EXAM_RE && EXAM_RE.test(s.name || "")){ box.style.borderInlineStartColor = "#c9862b"; box.querySelector(".hd").style.background = isSel ? "#854F0B" : "#FAEEDA"; if (!isSel) box.querySelector(".hd").style.color = "#633806"; }
+      box.querySelector(".hd").onclick = function(){ var o = !box.classList.contains("open"); box.classList.toggle("open", o); OPN[s.id] = o ? 1 : 0; if (o && selSec !== s.id){ PREF.set("selSec_" + cid, s.id); SCREENS.mcourse(cid); } };
+      if (OPN[s.id] === 1 || (isSel && OPN[s.id] !== 0)) box.classList.add("open");
       (s.modules || []).forEach(function(md){
         var col = TYPE_COL[md.modname] || "#6b6987";
         var row = h("div", { class: "list-item", style: "margin-inline-start:14px;border-inline-start:4px solid " + col + ";" + (md.visible ? "" : "opacity:.65") });

@@ -191,11 +191,8 @@ SCREENS.mbin = function(cid){
 
 /* ---------- متابعة الواجبات للشعبة ---------- */
 function stuContact(u){ var e = REG.data[u.id] || {}; var x = e.phone ? e : (REG.excel({ idn: u.idnumber, user: u.username, name: u.fullname }) || {}).s || {}; return { uid: u.id, name: u.fullname, first: e.first || splitName(u.fullname).first, last: e.last || splitName(u.fullname).last, id: e.idn || u.idnumber || x.id || "", phone: e.phone || x.phone || "" }; }
-SCREENS.atrack = function(cid){
-  $("ttl").textContent = "متابعة الواجبات";
-  var m = $("main"); m.innerHTML = '<div class="card"><p class="mut">جارٍ جمع الواجبات والتسليمات…</p></div>';
-  logView("core_course_view_course", { courseid: cid });
-  Promise.all([MD.courses(), MD.ws("mod_assign_get_assignments", { courseids: [cid] }), students(cid)]).then(function(r){
+function atrackLoad(cid){
+  return Promise.all([MD.courses(), MD.ws("mod_assign_get_assignments", { courseids: [cid] }), students(cid)]).then(function(r){
     var cname = (r[0].filter(function(c){ return c.id === cid; })[0] || {}).name || "";
     var asg = (((r[1].courses || [])[0] || {}).assignments || []).sort(function(a, b){ return (a.duedate || a.timemodified || 0) - (b.duedate || b.timemodified || 0); }), us = r[2];
     if (!asg.length) throw new Error("لا توجد واجبات في هذه الشعبة");
@@ -204,9 +201,13 @@ SCREENS.atrack = function(cid){
       var S = {}, G = {};
       (x[0].assignments || []).forEach(function(a){ (a.submissions || []).forEach(function(s){ S[a.assignmentid + ":" + s.userid] = s; }); });
       (x[1].assignments || []).forEach(function(a){ (a.grades || []).forEach(function(g){ if (+g.grade >= 0) G[a.assignmentid + ":" + g.userid] = +g.grade; }); });
-      return { cname: cname, asg: asg, us: us, S: S, G: G };
+      return { cname: cname, asg: asg.map(function(a){ return { id: a.id, cmid: a.cmid, name: a.name, duedate: a.duedate }; }), us: us.map(function(u){ return { id: u.id, fullname: u.fullname, idnumber: u.idnumber, username: u.username }; }), S: S2(S), G: G };
     });
-  }).then(function(D){
+  });
+}
+function S2(S){ var o = {}; Object.keys(S).forEach(function(k){ o[k] = { status: S[k].status }; }); return o; }
+function atrackRender(cid, D){
+    var m = $("main");
     m.innerHTML = "";
     function st(a, u){ var s = D.S[a.id + ":" + u.id], g = D.G[a.id + ":" + u.id]; if (g != null) return { k: "g", t: arNum(Math.round(g * 10) / 10) }; if (s && s.status === "submitted") return { k: "s", t: "سلّم" }; return { k: "n", t: "✗" }; }
     var hd = h("div", { class: "card" }, '<h2>' + esc(D.cname) + '</h2><div class="mut">' + arNum(D.asg.length) + ' واجبات • ' + arNum(D.us.length) + ' طالباً</div><div class="row" style="flex-wrap:wrap;font-size:13px;margin-top:6px"><span style="background:#dbeedf;padding:2px 8px;border-radius:8px">رقم = مصحَّح</span><span style="background:#fff3cd;padding:2px 8px;border-radius:8px">سلّم، بانتظار التصحيح</span><span style="background:#fde2e1;padding:2px 8px;border-radius:8px">✗ لم يسلّم</span></div>');
@@ -230,7 +231,12 @@ SCREENS.atrack = function(cid){
     tools.appendChild(btn("راسل من عليه نقص", "pri", function(){ var l = D.us.filter(function(u){ return D.asg.some(function(a){ return st(a, u).k === "n"; }); }); openMessages(l.map(function(u){ var c = stuContact(u); c.missing = D.asg.filter(function(a){ return st(a, u).k === "n"; }).map(function(a){ return a.name; }).join("، "); return c; }), "طلاب عليهم واجبات"); }));
     tools.appendChild(btn("Excel", "", function(){ var cols = ["الطالب"].concat(D.asg.map(function(a){ return a.name; }), ["ناقص"]); exportTable("xlsx", "متابعة الواجبات – " + D.cname, new Date().toLocaleDateString("ar"), cols, view().map(function(u, i){ var o = { __id: "a" + i, "الطالب": u.fullname }, miss = 0; D.asg.forEach(function(a){ var x = st(a, u); if (x.k === "n") miss++; o[a.name] = x.k === "g" ? x.t : x.k === "s" ? "سلّم" : "لم يسلّم"; }); o["ناقص"] = miss; return o; }), function(r){ return r["ناقص"] ? "red" : "green"; }, []); }));
     draw();
-  }).catch(function(e){ m.innerHTML = '<div class="alert">' + esc(e.message) + '</div>'; });
+}
+SCREENS.atrack = function(cid){
+  $("ttl").textContent = "متابعة الواجبات";
+  var m = $("main"); m.innerHTML = '<div class="card"><p class="mut">جارٍ جمع الواجبات والتسليمات…</p></div>';
+  logView("core_course_view_course", { courseid: cid });
+  atrackLoad(cid).then(function(D){ atrackRender(cid, D); }).catch(function(e){ m.innerHTML = '<div class="alert">' + esc(e.message) + '</div>'; });
 };
 PH.push(["{الواجبات الناقصة}", "missing"]);
 
@@ -275,30 +281,42 @@ SCREENS.mgrade = function(arg){
     head.appendChild(chips);
     var prog = h("div", { class: "mut", style: "min-height:1.2em" });
     var tools = h("div", { class: "tools" });
-    var sugAll = btn("اقترح الدرجات لكل المسلّمين", "pri", function(){
-      var l = rows.filter(function(x){ return x.done && !x.sugg && (x.p.text || x.p.files.length); });
-      if (!l.length){ toast("لا توجد تسليمات بلا اقتراح"); return; }
-      var i = 0, stop = false; sugAll.disabled = true;
-      var stopB = btn("إيقاف", "", function(){ stop = true; }); tools.appendChild(stopB);
+    var running = null;
+    function runAll(mode, autoSave){
+      if (running){ toast("الاقتراح جارٍ"); return; }
+      var l = rows.filter(function(x){ return x.done && (x.p.text || x.p.files.length) && (autoSave ? !x.graded : true); });
+      if (!l.length){ toast("لا توجد تسليمات مناسبة"); return; }
+      if (autoSave && !confirm("سيقترح الذكاء الدرجات والملاحظات لـ " + arNum(l.length) + " تسليماً غير مصحَّح، ثم تُحفظ كلها في الموديل مباشرة دون مراجعة. متابعة؟")) return;
+      var i = 0; running = { stop: false };
+      var stopB = btn("إيقاف", "", function(){ running.stop = true; }); tools.appendChild(stopB);
       (function nx(){
-        if (stop || i >= l.length){ prog.textContent = "انتهى الاقتراح: " + arNum(i) + " من " + arNum(l.length) + ". راجع الدرجات المظلّلة ثم «احفظ الكل»."; sugAll.disabled = false; stopB.remove(); return; }
+        if (running.stop || i >= l.length){
+          var n = i; running = null; stopB.remove();
+          prog.textContent = "انتهى الاقتراح: " + arNum(n) + " من " + arNum(l.length) + "." + (autoSave ? "" : " راجع المظلّل ثم «احفظ الكل».");
+          if (autoSave) saveDirty(true);
+          return;
+        }
         var x = l[i++]; prog.textContent = "يقترح لـ " + x.u.fullname + " (" + arNum(i) + " من " + arNum(l.length) + ")…";
-        suggest(x).then(nx, nx);
+        suggest(x, mode).then(nx, nx);
       })();
-    });
-    tools.appendChild(sugAll);
-    var saveAll = btn("احفظ الكل", "", function(){
+    }
+    tools.appendChild(btn("اقترح الدرجات", "pri", function(){ runAll("grade"); }));
+    tools.appendChild(btn("اقترح الملاحظات", "pri", function(){ runAll("fb"); }));
+    tools.appendChild(btn("الاثنين معاً", "pri", function(){ runAll("both"); }));
+    tools.appendChild(btn("اقترح واحفظ للكل مباشرة", "", function(){ runAll("both", true); }));
+    function saveDirty(noAsk){
       var dirty = rows.filter(function(x){ return x.el && x.el.gi.value !== "" && (+x.el.gi.value !== x.g0 || x.el.fb.value !== (x.fb0 || "")); });
       if (!dirty.length){ toast("لا توجد تغييرات للحفظ"); return; }
       var bad = dirty.filter(function(x){ return +x.el.gi.value > maxg || +x.el.gi.value < 0; }); if (bad.length){ alert("درجة غير صحيحة لـ " + bad[0].u.fullname); return; }
-      if (!confirm("حفظ " + arNum(dirty.length) + " درجة في الموديل؟")) return;
+      if (!noAsk && !confirm("حفظ " + arNum(dirty.length) + " درجة في الموديل؟")) return;
       TASK.start("حفظ درجات: " + D.a.name, dirty.map(function(x){ return { type: "gsave", label: x.u.fullname, spec: { aid: D.a.id, uid: x.u.id, grade: +x.el.gi.value, fb: x.el.fb.value } }; }), { done: function(o){ o.steps.forEach(function(s){ if (s.status !== "ok") return; var x = rows.filter(function(r){ return r.u.id === s.spec.uid; })[0]; if (x){ x.g0 = s.spec.grade; x.graded = true; x.fb0 = s.spec.fb; if (x.el){ x.el.gi.style.background = ""; x.el.tag.textContent = "مصحَّح ✓"; } } }); } });
-    });
-    tools.appendChild(saveAll);
+    }
+    tools.appendChild(btn("احفظ الكل", "acc", function(){ saveDirty(false); }));
     head.appendChild(tools); head.appendChild(prog);
     head.appendChild(h("p", { class: "mut", style: "font-size:12.5px" }, "يُرسل للذكاء الاصطناعي نص الواجب وإجابة الطالب (نصاً أو صورة/PDF) دون اسمه. الاقتراح يوضع في خانة الطالب نفسه مظلّلاً حتى تقبله أو تعدّله."));
     var list = h("div"); m.appendChild(list);
-    function suggest(x){
+    function suggest(x, mode){
+      mode = mode || x.mode || "both"; x.mode = mode;
       var el = card(x);
       el.st.textContent = "… يقيّم الذكاء الاصطناعي";
       return Promise.all(x.p.files.slice(0, 4).map(fileForAI)).then(function(fp){
@@ -308,8 +326,10 @@ SCREENS.mgrade = function(arg){
       }).then(function(res){
         var gr = Math.max(0, Math.min(maxg, Math.round((+res.grade || 0) * 2) / 2));
         x.sugg = { g: gr, fb: clean(res.feedback || ""), why: clean(res.reason || "") };
-        el.gi.value = gr; el.fb.value = x.sugg.fb; el.gi.style.background = "#fff3cd";
-        el.st.innerHTML = 'مقترح: <b>' + arNum(gr) + '</b> – ' + esc(x.sugg.why);
+        if (mode !== "fb"){ el.gi.value = gr; el.gi.style.background = "#fff3cd"; }
+        if (mode !== "grade"){ el.fb.value = x.sugg.fb; el.fb.style.background = "#fff3cd"; }
+        if (el.sb) el.sb.textContent = "أعد الاقتراح";
+        el.st.innerHTML = (mode === "fb" ? 'ملاحظة مقترحة' : 'مقترح: <b>' + arNum(gr) + '</b>') + ' – ' + esc(x.sugg.why) + ' ';
         el.st.appendChild(btn("قبول", "pri", function(){ el.gi.style.background = "#e8f4ec"; el.st.textContent = "قُبل الاقتراح (لم يُحفظ بعد)"; }));
         el.st.appendChild(btn("رفض", "", function(){ el.gi.value = x.g0 != null ? x.g0 : ""; el.fb.value = x.fb0 || ""; el.gi.style.background = ""; el.st.textContent = "رُفض الاقتراح"; x.sugg = null; }));
       }, function(e){ el.st.textContent = "✗ " + e.message; });
@@ -324,7 +344,7 @@ SCREENS.mgrade = function(arg){
       var gi = h("input", { type: "number", step: "0.5", min: "0", max: String(maxg), value: x.g0 != null ? x.g0 : "", style: "width:90px;border:1px solid var(--line);border-radius:8px;padding:6px" });
       var fb2 = h("textarea", { rows: "2", placeholder: "ملاحظة للطالب", style: "width:100%;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:6px" });
       var row = h("div", { class: "row", style: "margin-top:6px;flex-wrap:wrap" }, '<span>الدرجة من ' + arNum(maxg) + '</span>'); row.appendChild(gi);
-      if (x.done && (x.p.text || x.p.files.length)) row.appendChild(btn("اقترح", "", function(){ suggest(x); }));
+      var sb = null; if (x.done && (x.p.text || x.p.files.length)){ sb = btn("اقترح", "", function(){ suggest(x); }); row.appendChild(sb); }
       row.appendChild(btn("حفظ", "pri", function(){
         if (gi.value === ""){ toast("اكتب الدرجة"); return; }
         busy(true, "يحفظ الدرجة…");
@@ -332,7 +352,7 @@ SCREENS.mgrade = function(arg){
       }));
       var st = h("div", { class: "mut", style: "font-size:13px;margin-top:4px" });
       c.appendChild(row); c.appendChild(fb2); c.appendChild(st);
-      x.el = { c: c, gi: gi, fb: fb2, st: st, tag: tag };
+      x.el = { c: c, gi: gi, fb: fb2, st: st, tag: tag, sb: sb };
       return x.el;
     }
     function draw(){
@@ -348,14 +368,14 @@ SCREENS.mgrade = function(arg){
 
 /* ---------- المنتديات: متابعة الردود، والقراءة والرد داخل التطبيق ---------- */
 var FSEEN = DB.get("fseen", {});
-SCREENS.mforums = function(cid){
-  $("ttl").textContent = "المنتديات";
-  var m = $("main"); m.innerHTML = '<div class="card"><p class="mut">جارٍ التحميل…</p></div>';
-  logView("core_course_view_course", { courseid: cid });
-  MD.ws("mod_forum_get_forums_by_courses", { courseids: [cid] }).then(function(fs){
+function forumsLoad(cid){
+  return MD.ws("mod_forum_get_forums_by_courses", { courseids: [cid] }).then(function(fs){
     fs = fs.filter(function(f){ return f.type !== "news"; });
-    return Promise.all(fs.map(function(f){ return MD.ws("mod_forum_get_forum_discussions", { forumid: f.id, sortorder: 1, perpage: 50 }).then(function(d){ f.ds = d.discussions || []; return f; }, function(){ f.ds = []; return f; }); }));
-  }).then(function(fs){
+    return Promise.all(fs.map(function(f){ return MD.ws("mod_forum_get_forum_discussions", { forumid: f.id, sortorder: 1, perpage: 50 }).then(function(d){ return { id: f.id, cmid: f.cmid, name: f.name, type: f.type, ds: (d.discussions || []).map(function(x){ return { discussion: x.discussion, name: x.name, userfullname: x.userfullname, numreplies: x.numreplies, timemodified: x.timemodified }; }) }; }, function(){ return { id: f.id, cmid: f.cmid, name: f.name, type: f.type, ds: [] }; }); }));
+  });
+}
+function forumsRender(cid, fs){
+    var m = $("main");
     m.innerHTML = "";
     if (!fs.length){ m.appendChild(h("div", { class: "card" }, "لا توجد منتديات نقاش في هذه الشعبة.")); return; }
     var tot = 0;
@@ -378,7 +398,12 @@ SCREENS.mforums = function(cid){
       m.appendChild(c);
     });
     if (tot) m.insertBefore(h("div", { class: "alert" }, arNum(tot) + " نقاشاً فيه نشاط جديد منذ آخر مرة."), m.firstChild);
-  }).catch(function(e){ m.innerHTML = '<div class="alert">' + esc(e.message) + '</div>'; });
+}
+SCREENS.mforums = function(cid){
+  $("ttl").textContent = "المنتديات";
+  var m = $("main"); m.innerHTML = '<div class="card"><p class="mut">جارٍ التحميل…</p></div>';
+  logView("core_course_view_course", { courseid: cid });
+  forumsLoad(cid).then(function(fs){ forumsRender(cid, fs); }).catch(function(e){ m.innerHTML = '<div class="alert">' + esc(e.message) + '</div>'; });
 };
 SCREENS.mdisc = function(a){
   $("ttl").textContent = a.name;

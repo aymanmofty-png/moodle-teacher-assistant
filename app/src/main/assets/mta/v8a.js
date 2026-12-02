@@ -149,6 +149,12 @@ function newsBox(){
       list.appendChild(it);
     });
   });
+  var seenL = NEWS.items.filter(function(x){ return x.seen; }).slice(-60).reverse();
+  if (seenL.length){
+    var dd = h("details", { style: "margin-top:8px" }, '<summary class="mut">السابق (' + arNum(seenL.length) + ')</summary>');
+    seenL.forEach(function(x){ var it = h("div", { class: "mut", style: "font-size:13.5px;padding:4px 0;border-bottom:1px dashed var(--line)" }, esc(x.course) + ": " + esc(x.text) + " • " + ago(x.at)); dd.appendChild(it); });
+    box.appendChild(dd);
+  }
   var t = h("div", { class: "tools" });
   t.appendChild(btn("افحص الآن", "", function(){ busy(true, "يفحص الجديد…"); checkNews().then(function(){ busy(false); var nb = newsBox(); box.replaceWith(nb); }, function(){ busy(false); }); }));
   if (unseen.length) t.appendChild(btn("علّمها كمقروءة", "", function(){ NEWS.items.forEach(function(x){ x.seen = true; }); NEWS.save(); var nb = newsBox(); box.replaceWith(nb); }));

@@ -97,13 +97,13 @@ var TASK = (function(){
       chip.innerHTML = esc((run0 ? "⏳ " : cur.state === "partial" ? "⚠ " : "✓ ") + cur.title.slice(0, 24) + " " + arNum(pc0) + "٪") + (run0 ? "" : ' <span class="x" style="margin-inline-start:8px;padding:0 6px;border-inline-start:1px solid #fff6">✕</span>');
     }
     if (!ui) return;
-    var cur = ui.o;
-    var p = pct(cur), run = cur.state === "run";
-    ui.bar.style.width = p + "%"; ui.pc.textContent = arNum(p) + "٪ – " + arNum(cur.steps.filter(function(s){ return s.status === "ok"; }).length) + " نجحت، " + arNum(cur.steps.filter(function(s){ return s.status === "fail"; }).length) + " فشلت، من " + arNum(cur.steps.length);
-    ui.list.innerHTML = cur.steps.map(function(s){ var ic = s.status === "ok" ? "✓" : s.status === "fail" ? "✗" : s.status === "run" ? "…" : "○", col = s.status === "ok" ? "#2f6f8f" : s.status === "fail" ? "#b3261e" : "#6b6987";
+    var uo = ui.o;
+    var p = pct(uo), run = uo.state === "run";
+    ui.bar.style.width = p + "%"; ui.pc.textContent = arNum(p) + "٪ – " + arNum(uo.steps.filter(function(s){ return s.status === "ok"; }).length) + " نجحت، " + arNum(uo.steps.filter(function(s){ return s.status === "fail"; }).length) + " فشلت، من " + arNum(uo.steps.length);
+    ui.list.innerHTML = uo.steps.map(function(s){ var ic = s.status === "ok" ? "✓" : s.status === "fail" ? "✗" : s.status === "run" ? "…" : "○", col = s.status === "ok" ? "#2f6f8f" : s.status === "fail" ? "#b3261e" : "#6b6987";
       return '<div style="color:' + col + ';padding:3px 0;border-bottom:1px dashed var(--line)">' + ic + " " + esc(s.label) + (s.err ? '<div style="font-size:12.5px">' + esc(s.err) + '</div>' : "") + (s.note ? '<div style="font-size:12.5px;color:#6b6987">' + esc(s.note) + '</div>' : "") + '</div>'; }).join("");
     ui.stopB.classList.toggle("hidden", !run);
-    ui.retryB.classList.toggle("hidden", run || !cur.steps.some(function(s){ return s.status === "fail"; }) || cur.secret);
+    ui.retryB.classList.toggle("hidden", run || !uo.steps.some(function(s){ return s.status === "fail"; }) || uo.secret);
   }
   function open(o){
     if (ui && document.body.contains(ui.box)){ if (ui.o === o) return; ui.box.remove(); }
