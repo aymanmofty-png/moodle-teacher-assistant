@@ -316,7 +316,7 @@ function openBatch(L, presetCid){
       var ids = chosen(); if (!ids.length){ toast("اختر شعبة"); return false; }
       var sel = rows.filter(function(r){ return r.cb.checked; }); if (!sel.length){ toast("حدّد بطاقة واحدة على الأقل"); return false; }
       var gOpt = secSel.selectedOptions[0];
-      var C = { courses: ids, cnames: {}, visible: visSel.value === "hidden" ? 0 : 1, availFrom: null, withAns: withAns.querySelector("input").checked, forumName: forumSel.value || null, attempts: 1, maxgrade: 10, assign: (PREF.get("up", {})[ "homework" ] || {}).assign || { online: 1, file: 1, maxfiles: 1 } };
+      var C = { courses: ids, cnames: {}, visible: visSel.value === "hidden" ? 0 : 1, availFrom: null, withAns: withAns.querySelector("input").checked, forumName: forumSel.value || null, attempts: null, maxgrade: 10, assign: (PREF.get("up", {})[ "homework" ] || {}).assign || { online: 1, file: 1, maxfiles: 1 } };
       cs.forEach(function(c){ if (ids.indexOf(c.id) > -1) C.cnames[c.id] = c.name; });
       P = { courses: ids, vis: visSel.value, withAns: C.withAns, forumName: C.forumName, sectionName: gOpt ? gOpt.getAttribute("data-n") : null, items: snapshot() }; PREF.set("batch", P);
       busy(true, "يجهّز الحزمة…");

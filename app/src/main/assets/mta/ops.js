@@ -18,7 +18,7 @@ var BIG = (function(){
 
 /* ---------- التشخيص ---------- */
 var DIAG = DB.get("diag", []);
-function diag(e){ e.t = new Date().toISOString(); DIAG.push(e); if (DIAG.length > 40) DIAG = DIAG.slice(-40); DB.set("diag", DIAG); }
+function diag(e){ e.t = new Date().toISOString(); DIAG.push(e); if (DIAG.length > 300) DIAG = DIAG.slice(-300); DB.set("diag", DIAG); }
 function diagText(){
   var s = MD.st() || {};
   return JSON.stringify({ app: "مساعد معلم موديل", site: s.url, release: s.release, ua: navigator.userAgent, events: DIAG }, null, 1);
@@ -86,16 +86,19 @@ var TASK = (function(){
   function ensureChip(){
     if (chip) return chip;
     chip = h("button", { id: "taskChip", style: "position:fixed;bottom:16px;inset-inline-start:12px;z-index:96;background:#262450;color:#fff;border:0;border-radius:22px;padding:9px 14px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.3);display:none" });
-    chip.onclick = function(){ if (cur) open(cur); };
+    chip.onclick = function(e){ if (!cur) return; if (e.target.classList.contains("x")){ cur.dismissed = true; save(); chip.style.display = "none"; return; } open(cur); };
     document.body.appendChild(chip); return chip;
   }
   function paint(){
-    if (!cur) return;
     if (ui && !document.body.contains(ui.box)) ui = null;
-    var p = pct(cur), run = cur.state === "run";
-    ensureChip().style.display = ui ? "none" : (run || cur.state === "partial" ? "block" : "none");
-    chip.textContent = (run ? "⏳ " : cur.state === "partial" ? "⚠ " : "✓ ") + cur.title.slice(0, 24) + " " + arNum(p) + "٪";
+    if (cur){
+      var pc0 = pct(cur), run0 = cur.state === "run";
+      ensureChip().style.display = ui ? "none" : (run0 || (cur.state === "partial" && !cur.dismissed) ? "block" : "none");
+      chip.innerHTML = esc((run0 ? "⏳ " : cur.state === "partial" ? "⚠ " : "✓ ") + cur.title.slice(0, 24) + " " + arNum(pc0) + "٪") + (run0 ? "" : ' <span class="x" style="margin-inline-start:8px;padding:0 6px;border-inline-start:1px solid #fff6">✕</span>');
+    }
     if (!ui) return;
+    var cur = ui.o;
+    var p = pct(cur), run = cur.state === "run";
     ui.bar.style.width = p + "%"; ui.pc.textContent = arNum(p) + "٪ – " + arNum(cur.steps.filter(function(s){ return s.status === "ok"; }).length) + " نجحت، " + arNum(cur.steps.filter(function(s){ return s.status === "fail"; }).length) + " فشلت، من " + arNum(cur.steps.length);
     ui.list.innerHTML = cur.steps.map(function(s){ var ic = s.status === "ok" ? "✓" : s.status === "fail" ? "✗" : s.status === "run" ? "…" : "○", col = s.status === "ok" ? "#2f6f8f" : s.status === "fail" ? "#b3261e" : "#6b6987";
       return '<div style="color:' + col + ';padding:3px 0;border-bottom:1px dashed var(--line)">' + ic + " " + esc(s.label) + (s.err ? '<div style="font-size:12.5px">' + esc(s.err) + '</div>' : "") + (s.note ? '<div style="font-size:12.5px;color:#6b6987">' + esc(s.note) + '</div>' : "") + '</div>'; }).join("");
@@ -135,7 +138,7 @@ var TASK = (function(){
         var s = o.steps[i]; s.status = "run"; s.err = ""; s.note = ""; paint(); native(o, s.label);
         var fx = STEPX[s.type] || o.fx && o.fx[s.type];
         if (!fx){ s.status = "fail"; s.err = "لا يمكن استكمال هذه الخطوة بعد إغلاق التطبيق"; return; }
-        return fx(s.spec, s).then(function(note){ s.status = "ok"; if (note) s.note = note; }, function(e){ s.status = "fail"; s.err = e.message || String(e); diag({ kind: "step", title: o.title, label: s.label, err: s.err }); })
+        return fx(s.spec, s).then(function(note){ s.status = "ok"; if (note) s.note = note; diag({ kind: "stepok", title: o.title, label: s.label, note: s.note || "" }); }, function(e){ s.status = "fail"; s.err = e.message || String(e); diag({ kind: "step", title: o.title, label: s.label, err: s.err }); })
           .then(function(){ save(); paint(); });
       });
     });
@@ -163,8 +166,8 @@ var TASK = (function(){
     open(o);
     return runSteps(o, failedOnly ? function(s){ return s.status === "fail"; } : null);
   }
-  function lastUnfinished(){ for (var i = list.length - 1; i >= 0; i--){ var o = list[i]; if (!o.secret && o.steps.some(function(s){ return s.status !== "ok"; })) return o; } return null; }
-  return { start: start, resume: resume, open: open, list: function(){ return list; }, lastUnfinished: lastUnfinished, get cur(){ return cur && cur.state === "run" ? cur : null; }, note: function(t){ if (ui) ui.note.textContent = t; } };
+  function lastUnfinished(){ for (var i = list.length - 1; i >= 0; i--){ var o = list[i]; if (!o.secret && !o.dismissed && o.steps.some(function(s){ return s.status !== "ok"; })) return o; } return null; }
+  return { dismiss: function(o){ o.dismissed = true; save(); if (chip && cur === o) chip.style.display = "none"; }, start: start, resume: resume, open: open, list: function(){ return list; }, lastUnfinished: lastUnfinished, get cur(){ return cur && cur.state === "run" ? cur : null; }, note: function(t){ if (ui) ui.note.textContent = t; } };
 })();
 /* عند فتح التطبيق: أي عملية كانت جارية تُعرض كـ «لم تكتمل» */
 (function(){ var l = DB.get("ops", []), ch = false; l.forEach(function(o){ if (o.state === "run"){ o.state = "partial"; o.steps.forEach(function(s){ if (s.status === "run") s.status = "pending"; }); ch = true; } }); if (ch) DB.set("ops", l); })();

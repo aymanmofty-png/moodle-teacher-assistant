@@ -189,6 +189,7 @@ class MainActivity : AppCompatActivity() {
                 val u = request.url
                 if (u.host == HOST) return false
                 if (!request.isForMainFrame) return false
+                if (u.scheme == "http" || u.scheme == "https") { web.evaluateJavascript("try{openLink(" + JSONObject.quote(u.toString()) + ")}catch(e){MTA.openUrl(" + JSONObject.quote(u.toString()) + ")}", null); return true }
                 openExternal(u.toString())
                 return true
             }
@@ -679,6 +680,13 @@ class MainActivity : AppCompatActivity() {
                     notifAsked = true; runOnUiThread { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
                 }
             } catch (_: Throwable) {}
+        }
+
+        @JavascriptInterface
+        fun openAppSettings() {
+            runOnUiThread {
+                try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: Throwable) {}
+            }
         }
 
         @JavascriptInterface

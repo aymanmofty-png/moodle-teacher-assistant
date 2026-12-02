@@ -124,8 +124,15 @@ function uploadOne(job, cid, fileBlob, step){
       if (!named) return note;
       return findCm2(cid, job.title, modname).then(function(cm){
         if (!cm) throw new Error("لم أجد النشاط بعد إنشائه، تحقق من المقرر");
-        if (cm._sec.id !== tgt.id) return MD.cmAction(cid, cm.id, "move", tgt.id).then(function(){ return (note ? note + " • " : "") + "نُقل إلى «" + (tgt.name || tgt.section) + "»"; });
-        return (note || "") ;
+        var where = "وُضع في «" + (tgt.name || tgt.section) + "»";
+        if (cm._sec.id !== tgt.id){
+          diag({ kind: "misplaced", title: job.title, created: cm._sec.name, want: tgt.name });
+          return MD.cmAction(cid, cm.id, "move", tgt.id).then(function(){ return findCm2(cid, job.title, modname); }).then(function(cm2){
+            if (!cm2 || cm2._sec.id !== tgt.id) throw new Error("أُنشئ في «" + cm._sec.name + "» وتعذّر نقله إلى «" + tgt.name + "»");
+            return (note ? note + " • " : "") + "أنشأه الموديل في «" + cm._sec.name + "» فنُقل إلى «" + (tgt.name || tgt.section) + "»";
+          });
+        }
+        return (note ? note + " • " : "") + where;
       });
     });
   });
@@ -254,7 +261,7 @@ SCREENS.mcourse = function(cid){
       if (a[0] === "move") chooseSection(secs, null, function(t){ runBulk(cid, items, "move", t.name); }); else runBulk(cid, items, a[0]);
     })); });
     bar.appendChild(bt); m.appendChild(bar);
-    var lu = TASK.lastUnfinished(); if (lu) m.insertBefore(h("div", { class: "alert" }, "عملية لم تكتمل: «" + esc(lu.title) + "»"), m.children[1]), m.children[1].appendChild(btn("استكملها", "pri", function(){ TASK.resume(lu); }));
+    var lu = TASK.lastUnfinished(); if (lu) m.insertBefore(h("div", { class: "alert" }, "عملية لم تكتمل: «" + esc(lu.title) + "»"), m.children[1]), m.children[1].appendChild(btn("استكملها", "pri", function(){ TASK.resume(lu); })), m.children[1].appendChild(btn("تجاهل", "", function(){ TASK.dismiss(lu); this.parentNode.remove(); }));
   }, function(e){ m.innerHTML = '<div class="alert">' + esc(e.message) + '</div>'; });
 };
 function emptySections(cid, secs){
@@ -452,6 +459,6 @@ runDueQueue = function(){
       hd.appendChild(btn("سجل العمليات", "", function(){ go("ops"); }));
     }
     var lu = TASK.lastUnfinished();
-    if (lu){ var a = h("div", { class: "alert" }, "عملية لم تكتمل: «" + esc(lu.title) + "»"); a.appendChild(btn("استكمل ما تبقى منها", "pri", function(){ TASK.resume(lu); })); $("main").insertBefore(a, $("main").children[1]); }
+    if (lu){ var a = h("div", { class: "alert" }, "عملية لم تكتمل: «" + esc(lu.title) + "»"); a.appendChild(btn("استكمل ما تبقى منها", "pri", function(){ TASK.resume(lu); })); a.appendChild(btn("تجاهل", "", function(){ TASK.dismiss(lu); a.remove(); })); $("main").insertBefore(a, $("main").children[1]); }
   };
 })();

@@ -237,7 +237,7 @@ function modExtras(md, c, s, bd){
       tools.appendChild(line);
     });
   } else if (md.modname === "url"){
-    var u = (md.contents || [])[0]; if (u && u.fileurl) tools.appendChild(btn("فتح الرابط", "pri", function(){ if (window.MTA && MTA.openUrl) MTA.openUrl(u.fileurl); else window.open(u.fileurl); }));
+    var u = (md.contents || [])[0]; if (u && u.fileurl) tools.appendChild(btn("فتح الرابط", "pri", function(){ openLink(u.fileurl); }));
   } else if (md.modname !== "label"){
     tools.appendChild(btn("عرض النشاط", "", function(){ openInApp(view); }));
   }
