@@ -136,7 +136,7 @@ SCREENS.mgrade = function(arg){
     var running = null;
     function runAll(mode, autoSave){
       if (running){ toast("الاقتراح جارٍ"); return; }
-      var l = rows.filter(function(x){ return x.done && (x.p.text || x.p.files.length) && (autoSave || mode === "fb" ? true : !x.graded); });
+      var l = rows.filter(function(x){ return x.done && x.p.text && (autoSave || mode === "fb" ? true : !x.graded); });
       if (autoSave) l = l.filter(function(x){ return !x.graded; });
       if (!l.length){ toast("لا توجد تسليمات مناسبة"); return; }
       if (autoSave && !confirm("سيقترح الذكاء الدرجات والملاحظات لـ " + arNum(l.length) + " تسليماً غير مصحَّح، ثم تُحفظ مباشرة دون مراجعة. متابعة؟")) return;
@@ -153,7 +153,7 @@ SCREENS.mgrade = function(arg){
       var el = card(x); el.st.textContent = "… يقيّم الذكاء الاصطناعي";
       return Promise.all(x.p.files.slice(0, 4).map(fileForAI)).then(function(fp){
         var parts = [{ text: "نص الواجب:\n" + htmlText(a.intro || "") + "\n\nإجابة طالب واحد (دون اسمه)" + (x.p.text ? ":\n" + x.p.text : " في الملفات المرفقة.") + "\n\nالدرجة القصوى " + maxg + ". قيّم هذه الإجابة وحدها بإنصاف وفق نص الواجب، واكتب ملاحظة قصيرة مشجعة ومفيدة للطالب. أخرج JSON: {\"grade\":رقم,\"feedback\":\"ملاحظة للطالب\",\"reason\":\"سبب مختصر للمعلم\"}" }].concat(fp.filter(Boolean));
-        if (!x.p.text && parts.length === 1) throw new Error("التسليم ملف لا يقرؤه الذكاء الاصطناعي، صحّحه يدوياً");
+        if (!x.p.text && parts.length === 1) throw new Error("التسليم صورة أو ملف، والذكاء يقرأ النصوص فقط. صحّحه يدوياً");
         return aiCall(parts, { temp: 0.2 });
       }).then(function(res){
         var gr = Math.max(0, Math.min(maxg, Math.round((+res.grade || 0) * 2) / 2));
@@ -177,7 +177,7 @@ SCREENS.mgrade = function(arg){
       var fb2 = h("textarea", { rows: "2", placeholder: cOn === false ? "الملاحظات مغلقة في هذا الواجب" : "ملاحظة للطالب", style: "width:100%;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:6px" }); fb2.value = x.fb0;
       gi.oninput = fb2.oninput = upd;
       var row = h("div", { class: "row", style: "margin-top:6px;flex-wrap:wrap" }, '<span>الدرجة من ' + arNum(maxg) + '</span>'); row.appendChild(gi);
-      var sb = null; if (x.done && (x.p.text || x.p.files.length)){ sb = btn("اقترح", "", function(){ suggest(x); }); row.appendChild(sb); }
+      var sb = null; if (x.done && x.p.text){ sb = btn("اقترح", "", function(){ suggest(x); }); row.appendChild(sb); }
       var accOne = btn("قبول وحفظ", "pri", function(){ saveOne(); }), rejOne = btn("رفض", "", function(){ reject(x); upd(); });
       row.appendChild(accOne); row.appendChild(rejOne);
       var saveB = btn("حفظ", "", function(){ saveOne(); }); row.appendChild(saveB);

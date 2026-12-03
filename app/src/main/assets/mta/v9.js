@@ -250,6 +250,7 @@ function subParts(sub){
   return { text: clean(text), files: files };
 }
 function fileForAI(f){
+  return Promise.resolve(null); /* خصوصية: لا تُرسل صور وملفات الطلاب للذكاء */
   var mime = mimeOf(f.filename, f.mimetype);
   if (!/^image\/|pdf/.test(mime) || (f.filesize || 0) > 6000000) return Promise.resolve(null);
   return NET.req({ url: tok(f.fileurl), binary: true }).then(function(r){ var b = r.b64 || r.base64 || r.data; if (!b) return null; return { inline_data: { mime_type: /pdf/.test(mime) ? "application/pdf" : mime, data: b } }; }, function(){ return null; });
@@ -284,7 +285,7 @@ SCREENS.mgrade = function(arg){
     var running = null;
     function runAll(mode, autoSave){
       if (running){ toast("الاقتراح جارٍ"); return; }
-      var l = rows.filter(function(x){ return x.done && (x.p.text || x.p.files.length) && (autoSave ? !x.graded : true); });
+      var l = rows.filter(function(x){ return x.done && x.p.text && (autoSave ? !x.graded : true); });
       if (!l.length){ toast("لا توجد تسليمات مناسبة"); return; }
       if (autoSave && !confirm("سيقترح الذكاء الدرجات والملاحظات لـ " + arNum(l.length) + " تسليماً غير مصحَّح، ثم تُحفظ كلها في الموديل مباشرة دون مراجعة. متابعة؟")) return;
       var i = 0; running = { stop: false };
@@ -313,7 +314,7 @@ SCREENS.mgrade = function(arg){
     }
     tools.appendChild(btn("احفظ الكل", "acc", function(){ saveDirty(false); }));
     head.appendChild(tools); head.appendChild(prog);
-    head.appendChild(h("p", { class: "mut", style: "font-size:12.5px" }, "يُرسل للذكاء الاصطناعي نص الواجب وإجابة الطالب (نصاً أو صورة/PDF) دون اسمه. الاقتراح يوضع في خانة الطالب نفسه مظلّلاً حتى تقبله أو تعدّله."));
+    head.appendChild(h("p", { class: "mut", style: "font-size:12.5px" }, "يُرسل للذكاء الاصطناعي نص الواجب وإجابة الطالب نصاً فقط دون اسمه، ولا تُرسل الصور والملفات أبداً. الاقتراح يوضع في خانة الطالب نفسه مظلّلاً حتى تقبله أو تعدّله."));
     var list = h("div"); m.appendChild(list);
     function suggest(x, mode){
       mode = mode || x.mode || "both"; x.mode = mode;
@@ -321,7 +322,7 @@ SCREENS.mgrade = function(arg){
       el.st.textContent = "… يقيّم الذكاء الاصطناعي";
       return Promise.all(x.p.files.slice(0, 4).map(fileForAI)).then(function(fp){
         var parts = [{ text: "نص الواجب:\n" + intro + "\n\nإجابة طالب واحد (دون اسمه)" + (x.p.text ? ":\n" + x.p.text : " في الملفات المرفقة.") + "\n\nالدرجة القصوى " + maxg + ". قيّم هذه الإجابة وحدها بإنصاف وفق نص الواجب، واكتب ملاحظة قصيرة مشجعة ومفيدة للطالب. أخرج JSON: {\"grade\":رقم,\"feedback\":\"ملاحظة للطالب\",\"reason\":\"سبب مختصر للمعلم\"}" }].concat(fp.filter(Boolean));
-        if (!x.p.text && parts.length === 1) throw new Error("التسليم ملف لا يقرؤه الذكاء الاصطناعي، صحّحه يدوياً");
+        if (!x.p.text && parts.length === 1) throw new Error("التسليم صورة أو ملف، والذكاء يقرأ النصوص فقط. صحّحه يدوياً");
         return aiCall(parts, { temp: 0.2 });
       }).then(function(res){
         var gr = Math.max(0, Math.min(maxg, Math.round((+res.grade || 0) * 2) / 2));
@@ -344,7 +345,7 @@ SCREENS.mgrade = function(arg){
       var gi = h("input", { type: "number", step: "0.5", min: "0", max: String(maxg), value: x.g0 != null ? x.g0 : "", style: "width:90px;border:1px solid var(--line);border-radius:8px;padding:6px" });
       var fb2 = h("textarea", { rows: "2", placeholder: "ملاحظة للطالب", style: "width:100%;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:6px" });
       var row = h("div", { class: "row", style: "margin-top:6px;flex-wrap:wrap" }, '<span>الدرجة من ' + arNum(maxg) + '</span>'); row.appendChild(gi);
-      var sb = null; if (x.done && (x.p.text || x.p.files.length)){ sb = btn("اقترح", "", function(){ suggest(x); }); row.appendChild(sb); }
+      var sb = null; if (x.done && x.p.text){ sb = btn("اقترح", "", function(){ suggest(x); }); row.appendChild(sb); }
       row.appendChild(btn("حفظ", "pri", function(){
         if (gi.value === ""){ toast("اكتب الدرجة"); return; }
         busy(true, "يحفظ الدرجة…");
