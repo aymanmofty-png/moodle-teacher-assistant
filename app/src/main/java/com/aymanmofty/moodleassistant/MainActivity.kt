@@ -164,6 +164,7 @@ class MainActivity : AppCompatActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
+        if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -255,11 +256,15 @@ class MainActivity : AppCompatActivity() {
         bar.addView(b("✕") { closeBrowser() })
         bar.addView(b("→") { if (w.canGoBack()) w.goBack() else closeBrowser() })
         bar.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(b("⟳") { requestedOrientation = if (requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE })
         bar.addView(b("↗") { openExternal(w.url ?: url) })
         w.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; mediaPlaybackRequiresUserGesture = false; builtInZoomControls = true; displayZoomControls = false; useWideViewPort = true; loadWithOverviewMode = true }
         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(v: WebView, u: String?) { title.text = v.title ?: "" }
+            override fun onPageFinished(v: WebView, u: String?) {
+                title.text = v.title ?: ""
+                v.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='html,body{max-width:100vw;overflow-x:hidden}select,input,textarea{max-width:100% !important}.table-responsive,table{display:block;max-width:100%;overflow-x:auto}table td,table th{white-space:nowrap}img{max-width:100%;height:auto}';document.head.appendChild(s);})()", null)
+            }
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 val s = r.url.scheme ?: ""
                 if (s == "http" || s == "https") return false
@@ -276,6 +281,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeBrowser() {
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         browserWeb?.let { try { it.stopLoading(); it.destroy() } catch (_: Throwable) {} }
         browser?.let { root.removeView(it) }
         browser = null; browserWeb = null
@@ -681,6 +687,26 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (_: Throwable) {}
         }
+
+        @JavascriptInterface
+        fun smsQueue(batch: String, items: String) { SmsService.queue(this@MainActivity, batch, items) }
+
+        @JavascriptInterface
+        fun smsStatus(batch: String): String = SmsService.status(this@MainActivity, batch)
+
+        @JavascriptInterface
+        fun smsStop(batch: String) { SmsService.stop(this@MainActivity, batch) }
+
+        @JavascriptInterface
+        fun openBattery() {
+            runOnUiThread {
+                try { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+                catch (_: Throwable) { try { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Throwable) {} }
+            }
+        }
+
+        @JavascriptInterface
+        fun batteryFree(): Boolean = try { (getSystemService(android.os.PowerManager::class.java)).isIgnoringBatteryOptimizations(packageName) } catch (_: Throwable) { true }
 
         @JavascriptInterface
         fun netType(): String {

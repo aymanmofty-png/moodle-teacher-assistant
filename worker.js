@@ -29,6 +29,24 @@ export default {
       return new Response(null, { headers: cors });
     }
 
+    /* صفحات الدروس للطلاب (سكورم كصفحة HTML) — تحتاج مخزن PAGES ومفتاح PUB_KEY */
+    const u = new URL(request.url);
+    if (request.method === "GET" && u.pathname.startsWith("/p/")) {
+      if (!env.PAGES) return new Response("لم يُجهَّز مخزن الصفحات بعد", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      const html = await env.PAGES.get(u.pathname.slice(3));
+      if (!html) return new Response("الصفحة غير موجودة أو انتهت صلاحيتها", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
+    }
+    if (request.method === "POST" && u.pathname === "/pub") {
+      if (!env.PAGES || !env.PUB_KEY) return json({ error: "setup" }, 400, cors);
+      let d; try { d = await request.json(); } catch (e) { return json({ error: "bad" }, 400, cors); }
+      if (d.key !== env.PUB_KEY) return json({ error: "key" }, 403, cors);
+      if (!d.html || d.html.length > 20000000) return json({ error: "size" }, 400, cors);
+      const id = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+      await env.PAGES.put(id, d.html, { expirationTtl: 60 * 60 * 24 * 365 });
+      return json({ url: u.origin + "/p/" + id }, 200, cors);
+    }
+
     if (request.method !== "POST") {
       return new Response(JSON.stringify({ ok: true, msg: "الخادم يعمل" }), {
         headers: { ...cors, "Content-Type": "application/json; charset=utf-8" },
