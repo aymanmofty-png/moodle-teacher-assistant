@@ -16,7 +16,7 @@ function atrackSetGrade(cid, aid, uid, grade){
 function weeksBackBtn(cid){ return btn("→ الأسابيع الأخرى", "", function(){ weekPicker(cid, CUR && CUR.s === "mforumall" ? "forum" : "grade"); }); }
 (function(){
   var _mg = SCREENS.mgrade;
-  SCREENS.mgrade = function(arg){ _mg(arg); if (!arg.courseid) return; var tok = CUR; (function add(n){ if (CUR !== tok) return; var hd = $("main").querySelector(".card .tools"); if (!hd){ if (n < 40) setTimeout(function(){ add(n + 1); }, 250); return; } if (!hd.querySelector(".weeksBk")){ var b = btn("→ الأسابيع", "", function(){ weekPicker(arg.courseid, "grade"); }); b.classList.add("weeksBk"); hd.appendChild(b); } })(0); };
+  SCREENS.mgrade = function(arg){ _mg(arg); var cid = arg.courseid || arg.cid; if (!cid) return; var tok = CUR; (function add(n){ if (CUR !== tok) return; var hd = $("main").querySelector(".card"); if (!hd || !document.getElementById("gNote")){ if (n < 60) setTimeout(function(){ add(n + 1); }, 200); return; } if (!hd.querySelector(".weeksBk")){ var b = btn("→ الأسابيع", "", function(){ weekPicker(cid, "grade"); }); b.classList.add("weeksBk"); b.style.marginTop = "6px"; hd.appendChild(b); } })(0); };
 })();
 
 /* =========================================================
@@ -116,11 +116,23 @@ SCREENS.mforumall = function(a){
 };
 STEPX.freply = function(s){ return MD.ws("mod_forum_add_discussion_post", { postid: s.postid, subject: s.subject, message: s.message }, true).then(function(){ return "أُرسل الرد"; }); };
 
-/* توجيه زر «الرد على المنتديات» للشاشة الموحّدة + حالة «ينتظرك» في قائمة الأسابيع */
+/* قائمة الأسابيع للتصحيح: تفتح من الذاكرة فوراً ثم تحدّث الأرقام حيّاً من الموقع */
 (function(){
   var _wp = weekPicker;
   weekPicker = function(cid, kind){
-    if (kind !== "forum") return _wp(cid, kind);
+    if (kind !== "forum"){
+      _wp(cid, kind);
+      if (kind === "grade"){
+        var tok = (weekPicker._t = (weekPicker._t || 0) + 1);
+        atrackLoad(cid).then(function(d){ return BIG.set("cv_at" + cid, { t: Date.now(), data: d }); }).then(function(){
+          if (weekPicker._t !== tok) return;
+          var boxes = document.querySelectorAll("body > .busy.show:not(#busy):not(.task)");
+          var open = boxes[boxes.length - 1];
+          if (open && /اختر الأسبوع/.test(open.textContent || "")){ closeTop(); _wp(cid, "grade"); }
+        }).catch(function(){});
+      }
+      return;
+    }
     MD.contents(cid).then(function(secs){
       var withM = secs.filter(function(s){ return (s.modules || []).some(function(mm){ return mm.modname === "forum"; }); });
       if (!withM.length){ toast("لا توجد منتديات في هذه الشعبة"); return; }
