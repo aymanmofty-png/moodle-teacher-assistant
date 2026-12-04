@@ -254,6 +254,12 @@ SCREENS.mcourse = function(cid){
       var up = h("button", { class: "btn sm pri", style: "margin-top:6px" }, "ارفع إلى هذا القسم");
       up.onclick = function(){ chooseUploadSource(cid, s.section, s.name); };
       bd.appendChild(up);
+      if (typeof toggleHighlight === "function" && s.section > 0){
+        var markOn = PREF.get("marker_" + cid, -1) === s.section;
+        var hlb = h("button", { class: "btn sm", style: "margin-top:6px;margin-inline-start:6px" }, markOn ? "🔦 أزل التمييز" : "🔦 سلّط الضوء");
+        hlb.onclick = function(){ var on = !(PREF.get("marker_" + cid, -1) === s.section); PREF.set("marker_" + cid, on ? s.section : -1); toggleHighlight(cid, s.section, on); };
+        bd.appendChild(hlb);
+      }
       m.appendChild(box);
     });
     var bar = h("div", { class: (multi ? "" : "hidden"), style: "position:sticky;bottom:0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 -4px 14px rgba(0,0,0,.08)" }, '<b>٠ محدد</b>');

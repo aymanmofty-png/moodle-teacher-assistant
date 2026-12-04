@@ -86,8 +86,10 @@ SCREENS.mgrade = function(arg){
     rows.sort(function(x, y){ return rank(x) - rank(y) || ((y.sub && y.sub.timemodified) || 0) - ((x.sub && x.sub.timemodified) || 0); });
     var nW = rows.filter(function(x){ return x.done && !x.graded; }).length, nD = rows.filter(function(x){ return x.done; }).length, nG = rows.filter(function(x){ return x.graded; }).length;
     m.innerHTML = "";
-    var hd = h("div", { class: "card" }, '<h2>' + esc(a.name) + '</h2><div class="mut" id="gNote">' + esc(msg || ("آخر تحديث " + ago(D.t))) + '</div><div class="stat"><div><b style="color:#9a5b00">' + arNum(nW) + '</b><span>بانتظار التصحيح</span></div><div><b>' + arNum(nD) + '/' + arNum(rows.length) + '</b><span>سلّم</span></div><div><b style="color:#1d6b3a">' + arNum(nG) + '</b><span>مصحَّح</span></div><div><b>' + arNum(maxg) + '</b><span>الدرجة القصوى</span></div></div>');
+    var hd = h("div", { class: "card" }, '<h2>' + esc(a.name) + '</h2><div class="mut" id="gNote">' + esc(msg || ("آخر تحديث " + ago(D.t))) + '</div><div class="stat" id="gStat"></div>');
     m.appendChild(hd);
+    function refreshStat(){ var w = rows.filter(function(x){ return x.done && !x.graded; }).length, dd = rows.filter(function(x){ return x.done; }).length, gg = rows.filter(function(x){ return x.graded; }).length; var st = document.getElementById("gStat"); if (st) st.innerHTML = '<div><b style="color:#9a5b00">' + arNum(w) + '</b><span>بانتظار التصحيح</span></div><div><b>' + arNum(dd) + '/' + arNum(rows.length) + '</b><span>سلّم</span></div><div><b style="color:#1d6b3a">' + arNum(gg) + '</b><span>مصحَّح</span></div><div><b>' + arNum(maxg) + '</b><span>الدرجة القصوى</span></div>'; }
+    refreshStat();
     if (cOn === false){
       var al = h("div", { class: "alert" }, "الملاحظات لن تُحفظ: «تعليقات التغذية الراجعة» مغلقة في هذا الواجب. ");
       al.appendChild(btn("فعّلها الآن", "pri", function(){ busy(true, "يفعّل التعليقات…"); enableComments(cid, cmid).then(function(){ busy(false); (a.configs = a.configs.filter(function(c){ return !(c.plugin === "comments" && c.name === "enabled"); })).push({ subtype: "assignfeedback", plugin: "comments", name: "enabled", value: "1" }); gradeCache(cmid, D); toast("فُعّلت تعليقات التغذية الراجعة");
@@ -130,7 +132,10 @@ SCREENS.mgrade = function(arg){
     function markSaved(x, g, fb){
       x.g0 = g; x.fb0 = fb; x.graded = true; x.sugg = null; FB[x.u.id] = fb; fbSave(a.id);
       var gi = D.grades.filter(function(y){ return y.userid === x.u.id; })[0]; if (gi) gi.grade = String(g); else D.grades.push({ userid: x.u.id, grade: String(g), timemodified: Math.floor(Date.now() / 1000) }); gradeCache(cmid, D);
+      suggClear(a.id, x.u.id);
+      atrackSetGrade(cid, a.id, x.u.id, g);
       if (x.el){ x.el.gi.style.background = ""; x.el.fb.style.background = ""; x.el.tag.textContent = "مصحَّح ✓"; x.el.c.style.background = "#eef8f1"; x.el.c.style.borderColor = "#b9e0c5"; x.el.st.textContent = cOn === false && fb ? "⚠ حُفظت الدرجة فقط: التعليقات مغلقة في الواجب" : "حُفظت الدرجة" + (fb ? " والملاحظة" : ""); x.el.sug(); }
+      refreshStat();
     }
     function reject(x){ x.sugg = null; x.el.gi.value = x.g0 != null ? x.g0 : ""; x.el.fb.value = x.fb0; x.el.gi.style.background = ""; x.el.fb.style.background = ""; x.el.st.textContent = "رُفض الاقتراح"; x.el.sug(); }
     var running = null;
@@ -148,20 +153,22 @@ SCREENS.mgrade = function(arg){
         suggest(x, mode).then(nx, nx);
       })();
     }
+    function applySugg(x, mode){ var el = x.el || card(x); var g = x.sugg; if (mode !== "fb" && g.g != null){ el.gi.value = g.g; el.gi.style.background = "#fff3cd"; } if (mode !== "grade"){ el.fb.value = g.fb; el.fb.style.background = "#fff3cd"; } el.st.innerHTML = (mode === "fb" ? "ملاحظة مقترحة" : "مقترح: <b>" + arNum(g.g) + "</b>") + (g.why ? " – " + esc(g.why) : "") + (g.saved ? " • محفوظ على الهاتف" : ""); el.sug(); upd(); }
     function suggest(x, mode){
       mode = mode || x.mode || "both"; x.mode = mode;
       var el = card(x); el.st.textContent = "… يقيّم الذكاء الاصطناعي";
-      return Promise.all(x.p.files.slice(0, 4).map(fileForAI)).then(function(fp){
-        var parts = [{ text: "نص الواجب:\n" + htmlText(a.intro || "") + "\n\nإجابة طالب واحد (دون اسمه)" + (x.p.text ? ":\n" + x.p.text : " في الملفات المرفقة.") + "\n\nالدرجة القصوى " + maxg + ". قيّم هذه الإجابة وحدها بإنصاف وفق نص الواجب، واكتب ملاحظة قصيرة مشجعة ومفيدة للطالب. أخرج JSON: {\"grade\":رقم,\"feedback\":\"ملاحظة للطالب\",\"reason\":\"سبب مختصر للمعلم\"}" }].concat(fp.filter(Boolean));
-        if (!x.p.text && parts.length === 1) throw new Error("التسليم صورة أو ملف، والذكاء يقرأ النصوص فقط. صحّحه يدوياً");
-        return aiCall(parts, { temp: 0.2 });
-      }).then(function(res){
+      function ask(tries){
+        return Promise.all(x.p.files.slice(0, 4).map(fileForAI)).then(function(fp){
+          var parts = [{ text: "نص الواجب:\n" + htmlText(a.intro || "") + "\n\nإجابة طالب واحد (دون اسمه)" + (x.p.text ? ":\n" + x.p.text : " في الملفات المرفقة.") + "\n\nالدرجة القصوى " + maxg + ". قيّم هذه الإجابة وحدها بإنصاف وفق نص الواجب، واكتب ملاحظة قصيرة مشجعة ومفيدة للطالب. أخرج JSON: {\"grade\":رقم,\"feedback\":\"ملاحظة للطالب\",\"reason\":\"سبب مختصر للمعلم\"}" }].concat(fp.filter(Boolean));
+          if (!x.p.text && parts.length === 1) throw new Error("التسليم صورة أو ملف، والذكاء يقرأ النصوص فقط. صحّحه يدوياً");
+          return aiCall(parts, { temp: 0.2 });
+        }).catch(function(e){ if (tries > 0 && typeof TRANSIENT !== "undefined" && TRANSIENT.test(e.message || "")){ el.st.textContent = "تعثّر الاتصال، يعيد المحاولة…"; return new Promise(function(r){ setTimeout(r, 4000); }).then(function(){ return ask(tries - 1); }); } throw e; });
+      }
+      return ask(3).then(function(res){
         var gr = Math.max(0, Math.min(maxg, Math.round((+res.grade || 0) * 2) / 2));
         x.sugg = { g: gr, fb: clean(res.feedback || ""), why: clean(res.reason || "") };
-        if (mode !== "fb"){ el.gi.value = gr; el.gi.style.background = "#fff3cd"; }
-        if (mode !== "grade"){ el.fb.value = x.sugg.fb; el.fb.style.background = "#fff3cd"; }
-        el.st.innerHTML = (mode === "fb" ? "ملاحظة مقترحة" : "مقترح: <b>" + arNum(gr) + "</b>") + " – " + esc(x.sugg.why);
-        el.sug(); upd();
+        suggSave(a.id, x.u.id, x.sugg); x.sugg.saved = true;
+        applySugg(x, mode);
       }, function(e){ el.st.textContent = "✗ " + e.message; });
     }
     function card(x){
@@ -184,8 +191,10 @@ SCREENS.mgrade = function(arg){
       row.appendChild(btn("صحّحه في الموقع", "", function(){ openInApp(MD.base() + "/mod/assign/view.php?id=" + cmid + "&action=grader&userid=" + x.u.id); }));
       function saveOne(){
         var g = gi.value !== "" ? +gi.value : x.g0; if (g == null){ toast("اكتب الدرجة"); return; } if (g < 0 || g > maxg){ toast("الدرجة خارج المدى"); return; }
-        busy(true, "يحفظ…");
-        STEPX.gsave({ aid: a.id, uid: x.u.id, grade: g, fb: fb2.value }).then(function(){ busy(false); markSaved(x, g, fb2.value); upd(); toast("حُفظ تصحيح " + x.u.fullname); }, function(e){ busy(false); alert(e.message); });
+        /* يُحفظ على الهاتف فوراً عبر نظام المهام، ويُرفع في الخلفية ويعيد المحاولة عند تعثّر النت */
+        suggSave(a.id, x.u.id, { g: g, fb: fb2.value });
+        TASK.start("حفظ تصحيح: " + x.u.fullname, [{ type: "gsave", label: x.u.fullname, spec: { aid: a.id, uid: x.u.id, grade: g, fb: fb2.value, cmid: cmid } }], { done: function(o){ if (o.steps[0].status === "ok"){ markSaved(x, g, fb2.value); upd(); } } });
+        x.el.st.textContent = "يُحفظ ويُرفع…";
       }
       var st = h("div", { class: "mut", style: "font-size:13px;margin-top:4px" });
       c.appendChild(row); c.appendChild(fb2); c.appendChild(st);
@@ -201,6 +210,8 @@ SCREENS.mgrade = function(arg){
     }
     function match(x, k){ return k === "all" || (k === "done" && x.done) || (k === "wait" && x.done && !x.graded) || (k === "graded" && x.graded) || (k === "none" && !x.done); }
     drawList();
+    /* استعادة اقتراحات الذكاء المحفوظة على الهاتف (لا تضيع عند الخروج أو التحديث) */
+    suggLoad(a.id).then(function(mp){ if (CUR !== token || !mp) return; var restored = 0; rows.forEach(function(x){ var g = mp[x.u.id]; if (g && !x.graded && !x.sugg){ x.sugg = Object.assign({ saved: true }, g); x.mode = "both"; applySugg(x, "both"); restored++; } }); if (restored){ var nn = document.getElementById("gNote"); if (nn) nn.textContent = (nn.textContent || "") + " • استُعيد " + arNum(restored) + " اقتراحاً محفوظاً"; drawList(); } });
     if (arg.uid){ var tgt = document.getElementById("gu" + arg.uid); if (tgt){ tgt.style.outline = "3px solid #f2b84b"; setTimeout(function(){ tgt.scrollIntoView({ block: "center" }); }, 200); } }
     /* ملاحظات الموقع للطلاب المصحَّحين (في الخلفية) */
     var need = rows.filter(function(x){ return x.graded && !x.fb0; }).slice(0, 60), qi = 0;

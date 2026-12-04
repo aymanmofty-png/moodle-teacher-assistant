@@ -209,7 +209,7 @@ function cardDef(k){ for (var i=0;i<CARDS.length;i++) if (CARDS[i].k === k) retu
 function ctx(L){
   var m = L.meta || {};
   var s = "معلومات الدرس: " + [m.subject, m.grade, m.lesson ? "درس «" + m.lesson + "»" : "", m.topic].filter(Boolean).join(" – ") +
-    "\nنوع القالب: " + (L.kind === "reading" ? "درس قراءة (نص مقسّم إلى فقرات)" : "درس قواعد أو إملاء (أمثلة وقاعدة وتدريبات)") +
+    "\nنوع القالب: " + (L.kind === "reading" ? "درس قراءة (نص مقسّم إلى فقرات)" : L.kind === "free" ? "درس حر لأي مادة (مثل الرياضيات أو العلوم): صمّم الأقسام المناسبة لطبيعة هذه المادة وهذا الدرس بحرية، دون التقيد بقالب القراءة أو القواعد" : "درس قواعد أو إملاء (أمثلة وقاعدة وتدريبات)") +
     "\n\nنص البطاقة (المصدر الوحيد للمعلومات):\n<<<\n" + L.source + "\n>>>";
   if (L.nonNeutral && L.nonNeutral.length) s += "\n\nعناصر غير محايدة في البطاقة: لا تستعملها في الأمثلة أو الأسئلة أو الشرح، واستبدل بها كما في القاعدة ٣:\n- " + L.nonNeutral.map(function(x){ return x.text; }).join("\n- ");
   return s;
@@ -243,10 +243,16 @@ var READ_RULES = [
 "٧. ملخص الدرس: خلاصة قصيرة مرقّمة."
 ].join("\n");
 
+var FREE_RULES = [
+"المطلوب: بطاقة «الشرح الكامل» لدرس حر من أي مادة (رياضيات، علوم، اجتماعيات، تربية إسلامية، لغة إنجليزية… حسب المادة في معلومات الدرس).",
+"صمّم الأقسام المناسبة لطبيعة هذه المادة وهذا الدرس بحرية تامة، دون التقيّد بقالب القراءة أو القواعد. اجعل كل قسم مستقلاً، وابنِ كل المحتوى من نص البطاقة فقط.",
+"استرشد بهذا الهيكل العام وعدّله بما يناسب المادة: أهداف الدرس السلوكية؛ تمهيد أو مراجعة المتطلب السابق؛ الشرح أو المفاهيم الأساسية؛ أمثلة محلولة خطوة بخطوة (للرياضيات والعلوم خاصة)؛ تمارين وتطبيقات متدرّجة من الأسهل إلى الأصعب مع إجاباتها؛ أخطاء شائعة ينبّه إليها؛ التقويم الختامي مع إجاباته؛ ملخص مرقّم؛ واجب منزلي قصير مع إجاباته.",
+"احذف أي قسم لا تتوفر له مادة في البطاقة، وأضف ما تراه مناسباً لهذه المادة. اكتب الإجابات أسفل كل مجموعة أسئلة."
+].join("\n");
 function taskPrompt(k, L, opts){
   var o = opts || {};
   switch (k){
-    case "full": return (L.kind === "reading" ? READ_RULES : FULL_RULES) + "\nاجعل الإجابات أسفل الأسئلة كما هو موضح، وأضف عبارة تشجيع علمية بعد الأقسام الرئيسة.\n" + SEC_SHAPE;
+    case "full": return (L.kind === "reading" ? READ_RULES : L.kind === "free" ? FREE_RULES : FULL_RULES) + "\nاجعل الإجابات أسفل الأسئلة كما هو موضح، وأضف عبارة تشجيع علمية بعد الأقسام الرئيسة.\n" + SEC_SHAPE;
     case "goals": return "المطلوب: بطاقة «الأهداف» فقط: أهداف سلوكية مرقّمة (٤ إلى ٨) من محتوى البطاقة، تبدأ بـ (أن + فعل مضارع + الطالب). قسم واحد عنوانه «أهداف الدرس».\n" + SEC_SHAPE;
     case "summary": return "المطلوب: بطاقة «الملخص»: خلاصة الدرس في نقاط مرقّمة قصيرة واضحة تصلح للنسخ السريع وإرسالها للطلاب، عنوانها «خلاصة درس ...».\n" + SEC_SHAPE;
     case "prereq": return "المطلوب: بطاقة «الاختبار القصير» لقياس المتطلب السابق للدرس (ما يجب أن يعرفه الطالب قبل هذا الدرس مما تشير إليه البطاقة). عدد الأسئلة: " + o.n + "، النوع: " + qTypeText(o.type) + "، ولأسئلة الاختيار ثلاثة خيارات.\n" + Q_SHAPE;
@@ -274,6 +280,8 @@ function scormPrompt(L, o){
   "الضوابط:",
   L.kind === "reading"
     ? "- درس قراءة: اجعل لكل فقرة في البطاقة محطة، ونص المحطة (text) هو نص الفقرة حرفياً بتشكيله كما في البطاقة، والمفردات ومعانيها من البطاقة."
+    : L.kind === "free"
+    ? "- درس حر لأي مادة (رياضيات، علوم…): اجعل المحطات مناسبة لطبيعة المادة (مثل: المفهوم، أمثلة محلولة، تطبيقات)، ونص المحطة هو الشرح أو المثال أو التطبيق من البطاقة بأسطر مفصولة بـ \\n. اجعل vocab أزواج (مصطلح، معناه) إن ناسب، وإلا فمصفوفة فارغة."
     : "- درس قواعد أو إملاء: المحطات ٣ إلى ٥ مثل: الأمثلة، التأمل والاستنتاج، القاعدة، التدريبات. نص المحطة هو الأمثلة أو القاعدة أو التدريب من البطاقة بأسطر مفصولة بـ \\n. اجعل vocab أزواج (مصطلح، معناه أو مثاله) إن ناسب، وإلا فمصفوفة فارغة.",
   "- عدد المحطات بين ٢ و٨.",
   "- check لكل محطة سؤال اختيار من ثلاثة خيارات.",
@@ -488,7 +496,7 @@ function showDetected(box){
     r.innerHTML = '<input type="checkbox" data-i="' + x._i + '"><div><b>' + esc(arNum(x.topic || x.lesson || "بطاقة")) + '</b><div class="mut">' + esc(arNum([x.lesson ? "درس " + x.lesson : "", x.type, x.period ? "الحصة " + x.period : "", x.pages ? "ص " + x.pages : ""].filter(Boolean).join(" • "))) + '</div></div>';
     c.appendChild(r);
   });
-  var k = h("div", { class: "field" }, '<span>نوع القالب</span><select id="kSel"><option value="auto">تلقائي حسب الموضوع</option><option value="reading">قراءة</option><option value="rules">قواعد أو إملاء</option></select>');
+  var k = h("div", { class: "field" }, '<span>نوع القالب</span><select id="kSel"><option value="auto">تلقائي حسب الموضوع</option><option value="reading">قراءة</option><option value="rules">قواعد أو إملاء</option><option value="free">حر (أي مادة: رياضيات، علوم…)</option></select>');
   c.appendChild(k);
   var b = h("button", { class: "btn pri wide" }, "حلّل البطاقات المختارة");
   c.appendChild(b);
@@ -541,7 +549,7 @@ SCREENS.lesson = function(id){
   var m = $("main"); m.innerHTML = "";
   var head = h("div", { class: "card" });
   head.innerHTML = '<div class="row" style="justify-content:space-between"><div><b>' + esc(L.name) + '</b><div class="mut">' + esc([L.meta.subject, L.meta.grade].filter(Boolean).join(" – ")) + '</div></div>' +
-    '<select id="lKind" class="btn sm"><option value="reading">قالب القراءة</option><option value="rules">قالب القواعد والإملاء</option></select></div>' +
+    '<select id="lKind" class="btn sm"><option value="reading">قالب القراءة</option><option value="rules">قالب القواعد والإملاء</option><option value="free">قالب حر (أي مادة)</option></select></div>' +
     '<div class="row" style="margin-top:10px"><button class="btn acc sm" id="lAll">ولّد كل البطاقات</button><button class="btn sm" id="lSrc">نص البطاقة</button></div>';
   m.appendChild(head);
   $("lKind").value = L.kind;
@@ -1247,6 +1255,7 @@ function renderPlan(L, d, bd, data, st, run){
   });
   var hasQ = data.entries.some(function(e){ return e.qs.length; });
   var t = h("div", { class: "tools" });
+  t.appendChild(btn("أعد توليد الخطة فقط", "acc", function(){ if (!confirm("إعادة توليد الخطة بالأيام والإعدادات الحالية فقط، دون بقية البطاقات؟")) return; run(genCard(L, d.k, st.opts), "يعيد توليد الخطة…"); }));
   t.appendChild(btn("نسخ الخطة", "pri", function(){ copyText(textOf(d.k, data)); }));
   t.appendChild(btn("نسخ الخطة بلا إجابات", "", function(){ copyText(textOf(d.k, data, "noans")); }));
   if (hasQ){
@@ -1616,5 +1625,6 @@ else go("home");
 <script src="mta/v11.js"></script>
 <script src="mta/v11b.js"></script>
 <script src="mta/v12.js"></script>
+<script src="mta/v13.js"></script>
 </body>
 </html>
