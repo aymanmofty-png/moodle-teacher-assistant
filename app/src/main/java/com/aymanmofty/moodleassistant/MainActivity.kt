@@ -234,6 +234,13 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        // امسح مخبّأ الويب مرة واحدة عند كل تحديث للتطبيق، كي تظهر التعديلات الجديدة دائماً
+        try {
+            val vc = packageManager.getPackageInfo(packageName, 0).let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong() }
+            val sp = getSharedPreferences("app", MODE_PRIVATE)
+            if (sp.getLong("lastVc", -1L) != vc) { web.clearCache(true); sp.edit().putLong("lastVc", vc).apply() }
+        } catch (e: Exception) {}
+
         pendingOpen = intent?.getStringExtra("open")
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl(START_URL)
