@@ -12,149 +12,139 @@ function atrackSetGrade(cid, aid, uid, grade){
   BIG.get("cv_at" + cid).then(function(c){ if (!c || !c.data) return; c.data.G[aid + ":" + uid] = +grade; return BIG.set("cv_at" + cid, c); }).catch(function(){});
 }
 
-/* ---------- زر «← الأسابيع» في شاشتي التصحيح والمنتديات ---------- */
-function weeksBackBtn(cid){ return btn("→ الأسابيع الأخرى", "", function(){ weekPicker(cid, CUR && CUR.s === "mforumall" ? "forum" : "grade"); }); }
-(function(){
-  var _mg = SCREENS.mgrade;
-  SCREENS.mgrade = function(arg){ _mg(arg); var cid = arg.courseid || arg.cid; if (!cid) return; var tok = CUR; (function add(n){ if (CUR !== tok) return; var hd = $("main").querySelector(".card"); if (!hd || !document.getElementById("gNote")){ if (n < 60) setTimeout(function(){ add(n + 1); }, 200); return; } if (!hd.querySelector(".weeksBk")){ var b = btn("→ الأسابيع", "", function(){ weekPicker(cid, "grade"); }); b.classList.add("weeksBk"); b.style.marginTop = "6px"; hd.appendChild(b); } })(0); };
-})();
+/* زر الرجوع للأسابيع صار في سهم الرجوع العلوي (انظر أسفل الملف) */
 
 /* =========================================================
-   ١. المنتديات: شاشة ردّ موحّدة (كل المشاركات في صفحة واحدة)
+   ١. المنتديات: صفحة واحدة بكل المشاركات، ملوّنة ومحفوظة
    ========================================================= */
 AREA.mforumall = "";
-function forumAwaitKey(cmid){ return "fwait_" + cmid; }
-SCREENS.mforumall = function(a){
-  var cid = a.cid, cmid = a.cmid, token = CUR;
-  $("ttl").textContent = "الرد على المنتدى";
-  var m = $("main"); m.innerHTML = '<div class="card"><p class="mut">جارٍ تحميل مشاركات الطلاب…</p></div>';
-  if (!MD.logged()){ m.innerHTML = '<div class="alert">سجّل الدخول إلى الموديل أولاً</div>'; return; }
-  var me = MD.st().userid;
-  forumsLoad(cid).then(function(fs){
-    var mine = fs.filter(function(f){ return f.cmid === cmid; }); if (!mine.length) mine = fs;
-    var ds = []; mine.forEach(function(f){ (f.ds || []).forEach(function(d){ ds.push({ fid: f.id, fname: f.name, cmid: f.cmid, did: d.discussion, name: d.name }); }); });
-    if (!ds.length){ m.innerHTML = '<div class="card">لا توجد نقاشات في هذا المنتدى بعد.</div>'; return; }
-    /* نجلب مشاركات كل نقاش */
-    var items = [], done = 0;
-    m.querySelector(".mut").textContent = "يقرأ النقاشات (٠ من " + arNum(ds.length) + ")…";
-    var ci = 0;
-    function next(){
-      if (CUR !== token) return;
-      if (ci >= ds.length){ render(); return; }
-      var d = ds[ci++];
-      MD.ws("mod_forum_get_discussion_posts", { discussionid: d.did, sortby: "created", sortdirection: "ASC" }).then(function(r){
-        var posts = r.posts || [];
-        var repliedParents = {}; posts.forEach(function(p){ if (p.author && p.author.id === me && p.parentid) repliedParents[p.parentid] = true; });
-        posts.forEach(function(p){
-          var isStudent = !(p.author && p.author.id === me);
-          if (!isStudent) return;
-          items.push({ d: d, p: p, replied: !!repliedParents[p.id], el: null, mine: posts.filter(function(x){ return x.author && x.author.id === me && x.parentid === p.id; }) });
-        });
-      }, function(){}).then(function(){ done++; var mu = m.querySelector(".mut"); if (mu) mu.textContent = "يقرأ النقاشات (" + arNum(done) + " من " + arNum(ds.length) + ")…"; next(); });
-    }
-    next();
-
-    function render(){
-      if (CUR !== token) return;
-      FSEEN = FSEEN || {}; ds.forEach(function(d){ FSEEN[d.did] = Math.floor(Date.now() / 1000); }); DB.set("fseen", FSEEN);
-      var waiting = items.filter(function(x){ return !x.replied; });
-      m.innerHTML = "";
-      var hd = h("div", { class: "card" }, '<h2>الرد على المنتدى</h2><div class="mut">' + esc(ds[0].fname) + ' • ' + arNum(items.length) + ' مشاركة طالب</div>' +
-        '<div class="stat"><div><b style="color:#9a5b00">' + arNum(waiting.length) + '</b><span>تنتظر ردّك</span></div><div><b style="color:#1d6b3a">' + arNum(items.length - waiting.length) + '</b><span>رددتَ عليها</span></div></div>');
-      m.appendChild(hd);
-      var tools = h("div", { class: "tools" });
-      tools.appendChild(weeksBackBtn(cid));
-      tools.appendChild(btn("افتح في الموقع", "", function(){ openInApp(MD.base() + "/mod/forum/view.php?id=" + cmid); }));
-      hd.appendChild(tools);
-      var sb = h("input", { placeholder: "بحث باسم الطالب…", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:6px" }); hd.appendChild(sb);
-      var chips = h("div", { class: "row", style: "flex-wrap:wrap;margin-top:6px" }); hd.appendChild(chips);
-      var list = h("div"); m.appendChild(list);
-      var filt = waiting.length ? "wait" : "all", q = "";
-      sb.oninput = function(){ q = this.value.trim(); draw(); };
-      function draw(){
-        chips.innerHTML = "";
-        [["wait", "تنتظر ردّك"], ["all", "الكل"]].forEach(function(k){ var n = items.filter(function(x){ return k[0] === "all" || !x.replied; }).length; var b = h("button", { class: "chip" + (filt === k[0] ? " on" : "") }, k[1] + " " + arNum(n)); b.onclick = function(){ filt = k[0]; draw(); }; chips.appendChild(b); });
-        list.innerHTML = "";
-        var shown = items.filter(function(x){ return (filt === "all" || !x.replied) && (!q || ((x.p.author && x.p.author.fullname) || "").indexOf(q) > -1); });
-        if (!shown.length){ list.appendChild(h("div", { class: "card mut" }, "لا شيء هنا 🎉")); return; }
-        var curDisc = null;
-        shown.forEach(function(x){
-          if (x.d.did !== curDisc){ curDisc = x.d.did; list.appendChild(h("div", { class: "mut", style: "font-weight:700;margin:10px 4px 2px;border-bottom:1px solid var(--line)" }, "💬 " + esc(x.d.name))); }
-          list.appendChild(card(x));
-        });
-      }
-      function card(x){
-        if (x.el) return x.el;
-        var p = x.p;
-        var c = h("div", { class: "q", style: "background:" + (x.replied ? "#eef8f1" : "#fff8e6") + ";border:1.5px solid " + (x.replied ? "#b9e0c5" : "#f2d48a") });
-        var tag = h("span", { class: "tag" }, x.replied ? "رددتَ ✓" : "تنتظر ردّك");
-        var tt = h("div", { class: "qt" }, esc((p.author && p.author.fullname) || "") + " "); tt.appendChild(tag); c.appendChild(tt);
-        c.appendChild(h("div", { style: "line-height:1.8;background:#fff;border-radius:8px;padding:6px;margin:4px 0" }, htmlSafe(p.message || "")));
-        var ta = h("textarea", { rows: "2", placeholder: "اكتب ردّك…", style: "width:100%;border:1px solid var(--line);border-radius:8px;padding:6px" });
-        var stt = h("div", { class: "mut", style: "font-size:12.5px;margin-top:4px" }, x.replied ? "لديك رد سابق على هذه المشاركة" : "");
-        var row = h("div", { class: "row", style: "margin-top:6px;flex-wrap:wrap" });
-        row.appendChild(btn("رد وانتقل ↓", "pri", function(){ sendReply(x, ta, stt, true); }));
-        row.appendChild(btn("رد", "", function(){ sendReply(x, ta, stt, false); }));
-        row.appendChild(btn("اقتراح ذكي", "", function(){ busy(true, "يكتب اقتراحاً…"); aiCall([{ text: "موضوع نقاش: " + x.d.name + "\nمشاركة طالب (دون اسمه): " + htmlText(p.message || "") + "\nاكتب رد معلم قصيراً مشجعاً يصحّح الخطأ إن وُجد ويحفّز التفكير، بالعربية الفصحى البسيطة. أخرج JSON: {\"text\":\"الرد\"}" }], { temp: 0.6 }).then(function(r){ busy(false); ta.value = clean(r.text || ""); }, function(e){ busy(false); alert(e.message); }); }));
-        c.appendChild(ta); c.appendChild(row); c.appendChild(stt);
-        x.el = c; x.el.ta = ta; x.el.stt = stt; x.el.tag = tag; x.el.c = c;
-        return c;
-      }
-      function sendReply(x, ta, stt, goNext){
-        var txt = ta.value.trim(); if (!txt){ toast("اكتب ردّاً"); return; }
-        stt.textContent = "يُرفع في الخلفية…"; ta.disabled = true;
-        /* يُحفظ ويُرفع في الخلفية مع إعادة المحاولة التلقائية */
-        TASK.start("رد منتدى: " + ((x.p.author && x.p.author.fullname) || ""), [{ type: "freply", label: (x.p.author && x.p.author.fullname) || "رد", spec: { postid: x.p.id, subject: "رد: " + (x.d.name || ""), message: esc(txt).replace(/\n/g, "<br>") } }], { done: function(o){
-          if (o.steps[0].status === "ok"){ x.replied = true; if (x.el){ x.el.tag.textContent = "رددتَ ✓"; x.el.c.style.background = "#eef8f1"; x.el.c.style.borderColor = "#b9e0c5"; stt.textContent = "تم الرد ✓"; } var st = m.querySelector(".stat"); }
-          else { ta.disabled = false; stt.textContent = "فشل الرفع، سيعيد المحاولة من شريط العمليات"; }
-        } });
-        if (goNext){ var cards = list.querySelectorAll(".q"); var cur = x.el; var found = false; for (var i = 0; i < cards.length; i++){ if (found){ var t2 = cards[i].querySelector("textarea"); if (t2 && !t2.disabled){ t2.focus(); t2.scrollIntoView({ block: "center" }); break; } } if (cards[i] === cur) found = true; } }
-      }
-      draw();
-    }
-  }).catch(function(e){ if (CUR === token) m.innerHTML = '<div class="alert">' + esc(e.message) + '</div>'; });
-};
+function fseenKey(cid){ return "fseen_" + cid; }
 STEPX.freply = function(s){ return MD.ws("mod_forum_add_discussion_post", { postid: s.postid, subject: s.subject, message: s.message }, true).then(function(){ return "أُرسل الرد"; }); };
 
-/* قائمة الأسابيع للتصحيح: تفتح من الذاكرة فوراً ثم تحدّث الأرقام حيّاً من الموقع */
+function forumFetchAll(cid, cmid){
+  var me = MD.st().userid;
+  return forumsLoad(cid).then(function(fs){
+    if (cmid) fs = fs.filter(function(f){ return f.cmid === cmid; });
+    var items = [], ci = 0, ds = [];
+    fs.forEach(function(f){ (f.ds || []).forEach(function(d){ ds.push({ fid: f.id, fname: f.name, cmid: f.cmid, did: d.discussion, name: d.name }); }); });
+    function next(){
+      if (ci >= ds.length) return Promise.resolve(items);
+      var d = ds[ci++];
+      return MD.ws("mod_forum_get_discussion_posts", { discussionid: d.did, sortby: "created", sortdirection: "ASC" }).then(function(r){
+        var posts = r.posts || [], repliedParents = {};
+        posts.forEach(function(p){ if (p.author && p.author.id === me && p.parentid) repliedParents[p.parentid] = true; });
+        posts.forEach(function(p){ if (p.author && p.author.id === me) return; items.push({ fname: d.fname, dname: d.name, did: d.did, pid: p.id, author: (p.author && p.author.fullname) || "طالب", msg: p.message || "", created: p.timecreated || p.timemodified || 0, replied: !!repliedParents[p.id] }); });
+      }, function(){}).then(next);
+    }
+    return next();
+  });
+}
+SCREENS.mforumall = function(a){
+  var cid = a.cid, cmid = a.cmid, token = CUR;
+  $("ttl").textContent = "الرد على المنتديات";
+  var m = $("main");
+  if (!MD.logged()){ m.innerHTML = '<div class="alert">سجّل الدخول إلى الموديل أولاً</div>'; return; }
+  var key = "cv_fp_" + cid + (cmid ? "_" + cmid : "");
+  var seen = DB.get(fseenKey(cid), 0);
+  var shownFirst = false;
+  BIG.get(key).then(function(c){
+    if (c && c.data && CUR === token){ render(c.data, c.t); shownFirst = true; }
+    if (!c || !c.data) m.innerHTML = '<div class="card"><p class="mut">يقرأ مشاركات الطلاب…</p></div>';
+    var old = c && c.t ? Date.now() - c.t : 1e12;
+    if (old > 3 * 3600000 || !c){ refresh(); }
+  }).catch(refresh);
+  function refresh(){
+    forumFetchAll(cid, cmid).then(function(items){
+      if (CUR !== token) return;
+      BIG.set(key, { t: Date.now(), data: items });
+      var typing = [].slice.call(document.querySelectorAll("#fList textarea")).some(function(t){ return t.value.trim(); });
+      if (!typing || !shownFirst){ render(items, Date.now()); shownFirst = true; }
+    }, function(e){ if (CUR === token && !shownFirst) m.innerHTML = '<div class="alert">' + esc(e.message) + '</div>'; });
+  }
+  function render(items, t){
+    if (CUR !== token) return;
+    items = items.slice().sort(function(x, y){ return (y.created || 0) - (x.created || 0); });
+    items.forEach(function(x){ x.isNew = !x.replied && x.created > seen; });
+    var waiting = items.filter(function(x){ return !x.replied; }), fresh = items.filter(function(x){ return x.isNew; });
+    m.innerHTML = "";
+    var hd = h("div", { class: "card" }, '<h2>الرد على المنتديات</h2><div class="mut">' + arNum(items.length) + ' مشاركة طالب • آخر تحديث ' + ago(t) + '</div>' +
+      '<div class="stat"><div><b style="color:#b3261e">' + arNum(fresh.length) + '</b><span>جديدة</span></div><div><b style="color:#9a5b00">' + arNum(waiting.length) + '</b><span>تنتظر ردّك</span></div><div><b style="color:#1d6b3a">' + arNum(items.length - waiting.length) + '</b><span>رددتَ</span></div></div>');
+    m.appendChild(hd);
+    var tools = h("div", { class: "tools" });
+    tools.appendChild(btn("🔄 حدّث", "", function(){ m.innerHTML = '<div class="card mut">يحدّث…</div>'; shownFirst = false; refresh(); }));
+    hd.appendChild(tools);
+    var sb = h("input", { placeholder: "بحث باسم الطالب…", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:6px" }); hd.appendChild(sb);
+    var chips = h("div", { class: "row", style: "flex-wrap:wrap;margin-top:6px" }); hd.appendChild(chips);
+    var list = h("div", { id: "fList" }); m.appendChild(list);
+    var filt = fresh.length ? "new" : (waiting.length ? "wait" : "all"), q = "";
+    sb.oninput = function(){ q = this.value.trim(); draw(); };
+    function draw(){
+      chips.innerHTML = "";
+      [["new", "جديدة", fresh.length], ["wait", "تنتظر ردّك", waiting.length], ["all", "الكل", items.length]].forEach(function(k){ var b = h("button", { class: "chip" + (filt === k[0] ? " on" : "") }, k[1] + " " + arNum(k[2])); b.onclick = function(){ filt = k[0]; draw(); }; chips.appendChild(b); });
+      list.innerHTML = "";
+      var shown = items.filter(function(x){ return (filt === "all" || (filt === "wait" && !x.replied) || (filt === "new" && x.isNew)) && (!q || x.author.indexOf(q) > -1); });
+      if (!shown.length){ list.appendChild(h("div", { class: "card mut" }, "لا شيء هنا 🎉")); return; }
+      var curF = null;
+      shown.forEach(function(x){ if (x.fname !== curF){ curF = x.fname; list.appendChild(h("div", { class: "mut", style: "font-weight:700;margin:10px 4px 2px;border-bottom:1px solid var(--line)" }, "💬 " + esc(x.fname))); } list.appendChild(card(x)); });
+    }
+    function card(x){
+      var bg = x.replied ? "#eef8f1" : x.isNew ? "#fde8e6" : "#fff4e6", bd = x.replied ? "#b9e0c5" : x.isNew ? "#f3a9a0" : "#f2c98a";
+      var c = h("div", { class: "q", style: "background:" + bg + ";border:1.5px solid " + bd });
+      var tag = h("span", { class: "tag", style: x.isNew ? "background:#fde8e6;color:#b3261e" : "" }, x.replied ? "رددتَ ✓" : x.isNew ? "🔴 جديد" : "تنتظر ردّك");
+      var tt = h("div", { class: "qt" }, esc(x.author) + " "); tt.appendChild(tag);
+      tt.appendChild(h("span", { class: "mut", style: "font-weight:400;font-size:12px" }, " · " + esc(x.dname))); c.appendChild(tt);
+      c.appendChild(h("div", { style: "line-height:1.8;background:#fff;border-radius:8px;padding:6px;margin:4px 0" }, htmlSafe(x.msg)));
+      var ta = h("textarea", { rows: "2", placeholder: "اكتب ردّك…", style: "width:100%;border:1px solid var(--line);border-radius:8px;padding:6px" });
+      var stt = h("div", { class: "mut", style: "font-size:12.5px;margin-top:4px" }, x.replied ? "لديك رد سابق على هذه المشاركة" : "");
+      var row = h("div", { class: "row", style: "margin-top:6px;flex-wrap:wrap" });
+      row.appendChild(btn("رد وانتقل ↓", "pri", function(){ send(x, ta, stt, c, tag, true); }));
+      row.appendChild(btn("رد", "", function(){ send(x, ta, stt, c, tag, false); }));
+      row.appendChild(btn("اقتراح ذكي", "", function(){ busy(true, "يكتب اقتراحاً…"); aiCall([{ text: "موضوع نقاش: " + x.dname + "\nمشاركة طالب (دون اسمه): " + htmlText(x.msg) + "\nاكتب رد معلم قصيراً مشجعاً يصحّح الخطأ إن وُجد ويحفّز التفكير، بالعربية الفصحى البسيطة. أخرج JSON: {\"text\":\"الرد\"}" }], { temp: 0.6 }).then(function(r){ busy(false); ta.value = clean(r.text || ""); }, function(e){ busy(false); alert(e.message); }); }));
+      c.appendChild(ta); c.appendChild(row); c.appendChild(stt);
+      return c;
+    }
+    function send(x, ta, stt, c, tag, goNext){
+      var txt = ta.value.trim(); if (!txt){ toast("اكتب ردّاً"); return; }
+      stt.textContent = "يُرفع في الخلفية…"; ta.disabled = true;
+      TASK.start("رد منتدى: " + x.author, [{ type: "freply", label: x.author, spec: { postid: x.pid, subject: "رد: " + (x.dname || ""), message: esc(txt).replace(/\n/g, "<br>") } }], { minimized: true, done: function(o){
+        if (o.steps[0].status === "ok"){ x.replied = true; x.isNew = false; c.style.background = "#eef8f1"; c.style.borderColor = "#b9e0c5"; tag.textContent = "رددتَ ✓"; stt.textContent = "تم الرد ✓"; }
+        else { ta.disabled = false; stt.textContent = "فشل الرفع، سيعيد المحاولة من شريط العمليات"; }
+      } });
+      if (goNext){ var cards = list.querySelectorAll(".q textarea"); for (var i = 0; i < cards.length; i++){ if (cards[i] === ta){ for (var j = i + 1; j < cards.length; j++){ if (!cards[j].disabled){ cards[j].focus(); cards[j].scrollIntoView({ block: "center" }); break; } } break; } } }
+    }
+    draw();
+    DB.set(fseenKey(cid), Math.floor(Date.now() / 1000));
+  }
+};
+
+/* قائمة الأسابيع للتصحيح: تفتح من الذاكرة فوراً ثم تحدّث الأرقام حيّاً من الموقع.
+   المنتديات تذهب مباشرة لصفحة موحّدة بكل المشاركات. */
 (function(){
   var _wp = weekPicker;
   weekPicker = function(cid, kind){
-    if (kind !== "forum"){
-      _wp(cid, kind);
-      if (kind === "grade"){
-        var tok = (weekPicker._t = (weekPicker._t || 0) + 1);
-        atrackLoad(cid).then(function(d){ return BIG.set("cv_at" + cid, { t: Date.now(), data: d }); }).then(function(){
-          if (weekPicker._t !== tok) return;
-          var boxes = document.querySelectorAll("body > .busy.show:not(#busy):not(.task)");
-          var open = boxes[boxes.length - 1];
-          if (open && /اختر الأسبوع/.test(open.textContent || "")){ closeTop(); _wp(cid, "grade"); }
-        }).catch(function(){});
-      }
-      return;
+    if (kind === "forum"){ go("mforumall", { cid: cid }); return; }
+    _wp(cid, kind);
+    if (kind === "grade"){
+      var tok = (weekPicker._t = (weekPicker._t || 0) + 1);
+      atrackLoad(cid).then(function(d){ return BIG.set("cv_at" + cid, { t: Date.now(), data: d }); }).then(function(){
+        if (weekPicker._t !== tok) return;
+        var boxes = document.querySelectorAll("body > .busy.show:not(#busy):not(.task)");
+        var open = boxes[boxes.length - 1];
+        if (open && /اختر الأسبوع/.test(open.textContent || "")){ closeTop(); _wp(cid, "grade"); }
+      }).catch(function(){});
     }
-    MD.contents(cid).then(function(secs){
-      var withM = secs.filter(function(s){ return (s.modules || []).some(function(mm){ return mm.modname === "forum"; }); });
-      if (!withM.length){ toast("لا توجد منتديات في هذه الشعبة"); return; }
-      BIG.get("cv_fo" + cid).then(function(c){ return c && c.data; }).catch(function(){ return null; }).then(function(FO){
-        var b = h("div");
-        withM.reverse().forEach(function(s){
-          var ms = (s.modules || []).filter(function(mm){ return mm.modname === "forum"; });
-          var d = h("details", { style: "border:1px solid var(--line);border-radius:12px;padding:4px 10px;margin:6px 0" }, '<summary>' + esc(s.name || "") + ' <span class="mut" style="font-weight:400">(' + arNum(ms.length) + ')</span></summary>');
-          if (s.id === PREF.get("selSec_" + cid)) d.open = true;
-          ms.forEach(function(md){
-            var info = "";
-            if (FO){ var f = FO.filter(function(x){ return x.cmid === md.id; })[0]; if (f){ var neu = (f.ds || []).filter(function(x){ return x.timemodified > (FSEEN[x.discussion] || 0); }).length, rep = (f.ds || []).filter(function(x){ return x.numreplies > 0; }).length; info = neu ? '<span class="tag" style="background:#fff3cd;color:#633806">جديد: ' + arNum(neu) + '</span>' : rep ? '<span class="tag">فيه ردود</span>' : '<span class="tag" style="opacity:.7">لا ردود</span>'; } }
-            var it = h("button", { class: "list-item", style: "width:100%;text-align:start" }, '<div class="grow"><b>' + esc(md.name) + '</b>' + info + '</div>');
-            it.onclick = function(){ closeTop(); go("mforumall", { cid: cid, cmid: md.id }); };
-            d.appendChild(it);
-          });
-          b.appendChild(d);
-        });
-        modal("الرد على المنتديات: اختر الأسبوع", b, [{ t: "إغلاق" }]);
-      });
-    }, function(e){ toast(e.message || "تعذّر فتح المنتديات"); });
   };
+})();
+
+/* سهم الرجوع العلوي: من شاشة التصحيح يعيد لقائمة أسابيع التصحيح بدل الرئيسية */
+(function(){
+  if (typeof back !== "function") return;
+  var _back = back;
+  back = function(){
+    if (CUR && CUR.s === "mgrade" && CUR.a){ var cid = CUR.a.courseid || CUR.a.cid; if (cid){ _back(); weekPicker(cid, "grade"); return; } }
+    _back();
+  };
+  var bb = document.getElementById("bBack"); if (bb) bb.onclick = back;
 })();
 
 /* =========================================================
@@ -176,10 +166,25 @@ achieveImg = function(cname, g){
    ========================================================= */
 STEPX.markSec = function(s){ return legacy("/course/view.php?id=" + s.cid + "&marker=" + s.marker).then(function(){ return s.marker ? "سُلّط الضوء" : "أُزيل"; }); };
 function toggleHighlight(cid, sectionNum, on){
-  busy(true, on ? "يسلّط الضوء…" : "يزيل التمييز…");
-  legacy("/course/view.php?id=" + cid + "&marker=" + (on ? sectionNum : 0)).then(function(){ busy(false); MD.clearCache && MD.clearCache(); toast(on ? "سُلّط الضوء على الأسبوع ✓ (الموديل يسمح بأسبوع واحد مميّز)" : "أُزيل التمييز"); if (CUR && CUR.s === "mcourse") SCREENS.mcourse(cid); }, function(e){ busy(false); alert(e.message); });
+  busy(true, on ? "يميّز الأسبوع…" : "يزيل التمييز…");
+  legacy("/course/view.php?id=" + cid + "&marker=" + (on ? sectionNum : 0)).then(function(){ busy(false); PREF.set("marker_" + cid, on ? sectionNum : -1); MD.clearCache && MD.clearCache(); toast(on ? "تمّ التمييز ⭐ (الموديل يسمح بأسبوع مميّز واحد)" : "أُزيل التمييز"); if (CUR && CUR.s === "mcourse") SCREENS.mcourse(cid); }, function(e){ busy(false); alert(e.message); });
 }
-/* زر التمييز مُحقَن مباشرة في بطاقة كل قسم ضمن moodle2.js (toggleHighlight) */
+/* قراءة الأسبوع المميّز فعلاً من الموقع، لتكون النجمة دقيقة */
+function syncMarker(cid){
+  return MD.page("/course/view.php?id=" + cid).then(function(r){
+    var d = new DOMParser().parseFromString(r.text, "text/html");
+    var cur = d.querySelector("li.section.current, .course-section.current, [data-for='section'].current, li.current[id^='section-']");
+    var num = -1;
+    if (cur){ var dn = cur.getAttribute("data-number"); if (dn != null && dn !== "") num = +dn; else { var mm = /section-(\d+)/.exec(cur.id || ""); if (mm) num = +mm[1]; } }
+    PREF.set("marker_" + cid, num);
+    return num;
+  });
+}
+/* بعد فتح الشعبة، نقرأ التمييز الحقيقي ونعيد الرسم إن اختلف */
+(function(){
+  var _mc = SCREENS.mcourse;
+  SCREENS.mcourse = function(cid){ _mc(cid); if (cid == null) return; var tok = CUR, prev = PREF.get("marker_" + cid, -2); syncMarker(cid).then(function(num){ if (CUR === tok && CUR.s === "mcourse" && num !== prev) _mc(cid); }).catch(function(){}); };
+})();
 
 /* =========================================================
    ٤. رفع كود البطاقة مباشرة إلى الموديل (صفحة/واجب/منتدى/اختبار)
@@ -519,3 +524,4 @@ function exportExam(fmt, data, rows){
     }, 200);
   };
 })();
+

@@ -132,8 +132,11 @@ var TASK = (function(){
     cur = o; stop = false; o.state = "run"; save(); paint();
     var idx = o.steps.map(function(s, i){ return i; }).filter(function(i){ return only ? only(o.steps[i]) : o.steps[i].status !== "ok"; });
     var chain = Promise.resolve();
-    idx.forEach(function(i){
+    idx.forEach(function(i, pos){
       chain = chain.then(function(){
+        if (stop || pos === 0) return;
+        return new Promise(function(r){ setTimeout(r, 1000); }); /* فاصل ثانية بين عمليات الجماعة */
+      }).then(function(){
         if (stop) return;
         var s = o.steps[i]; s.status = "run"; s.err = ""; s.note = ""; paint(); native(o, s.label);
         var fx = STEPX[s.type] || o.fx && o.fx[s.type];

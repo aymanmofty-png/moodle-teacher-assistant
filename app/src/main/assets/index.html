@@ -432,6 +432,7 @@ SCREENS.upload = function(){
   var m = $("main"); m.innerHTML = "";
   var c = h("div", { class: "card" });
   c.innerHTML = '<h2>١. الملف</h2><label class="drop" id="dz"><input type="file" id="fIn" accept="application/pdf,image/*" multiple><div style="font-weight:700">اختر ملف PDF أو صور الصفحات</div><div class="mut">يمكن اختيار عدة صور مرة واحدة</div></label><div id="fList" class="mut" style="margin-top:8px"></div>' +
+    '<details style="margin-top:10px"><summary class="mut">ملف كبير؟ حدّد الصفحات أو الدرس المطلوب</summary><div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="mut">من صفحة</span><input id="pgFrom" type="number" min="1" style="width:70px;border:1px solid var(--line);border-radius:8px;padding:6px"><span class="mut">إلى</span><input id="pgTo" type="number" min="1" style="width:70px;border:1px solid var(--line);border-radius:8px;padding:6px"></div><input id="lsName" placeholder="أو اكتب اسم/رقم الدرس المطلوب" style="width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px"><div class="mut" style="font-size:12px;margin-top:4px">يعالج الذكاء هذا النطاق فقط من الملف.</div></details>' +
     '<details style="margin-top:10px"><summary class="mut">أو الصق نص البطاقة بدلاً من الملف</summary><textarea id="pTxt" rows="6" style="width:100%;margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:8px"></textarea></details>' +
     '<button class="btn pri wide" id="bRead" style="margin-top:12px">اقرأ الملف واعرض البطاقات</button>';
   m.appendChild(c);
@@ -443,12 +444,17 @@ SCREENS.upload = function(){
   $("bRead").onclick = function(){
     var txt = $("pTxt").value.trim();
     if (!UP.files.length && !txt){ toast("اختر ملفاً أو الصق النص"); return; }
+    var pf = +($("pgFrom") && $("pgFrom").value), pt = +($("pgTo") && $("pgTo").value), ln = ($("lsName") && $("lsName").value || "").trim();
+    var scope = "";
+    if (pf || pt) scope += "\nمهم: عالِج فقط الصفحات من " + (pf || 1) + (pt ? " إلى " + pt : " فما بعد") + " وتجاهل بقية الملف تماماً.";
+    if (ln) scope += "\nمهم: المطلوب فقط الدرس «" + ln + "». تجاهل كل درس آخر في الملف.";
+    UP.scope = scope;
     busy(true, "جارٍ تجهيز الملف…");
     filesToParts(UP.files).then(function(parts){
       if (txt) parts.push({ text: "نص البطاقة الملصوق:\n" + txt });
       UP.parts = parts;
       busy(true, "يقرأ الذكاء الاصطناعي الملف…", "قد يستغرق ذلك دقيقة");
-      return aiCall(parts.concat([{ text: DETECT_PROMPT }]), { temp: 0.1 });
+      return aiCall(parts.concat([{ text: DETECT_PROMPT + scope }]), { temp: 0.1 });
     }).then(function(r){
       busy(false);
       UP.cards = (r.cards || []).map(function(x, i){ x._i = i; return x; });
@@ -521,7 +527,7 @@ function extract(sel, kind){
   "٣. nonNeutral: الجمل أو الأمثلة أو الأسئلة في البطاقة التي تتناول السياسة أو الحروب أو الصراعات أو الخلافات أو القضايا الجدلية، حرفياً.",
   "٤. meta: معلومات الدرس.",
   'أخرج JSON بالشكل: {"meta":{"subject":"المادة","grade":"الصف","lesson":"اسم الدرس","topic":"الموضوع","name":"اسم قصير للدرس مثل: المعلم – الفقرة السابعة"},"source":"النص الكامل","alerts":[{"where":"المكان","issue":"الخطأ","fix":"الصواب المقترح"}],"nonNeutral":[{"text":"النص","why":"السبب"}]}'
-  ].join("\n");
+  ].join("\n") + (UP.scope || "");
   busy(true, "يستخرج الذكاء الاصطناعي محتوى البطاقات…", "ويفحص الأخطاء والمحتوى غير المحايد");
   function attempt(n){
     function again(){ busy(true, "يعيد الذكاء الاصطناعي قراءة البطاقات…", "المحاولة " + arNum(n+2) + " من ٣"); return attempt(n+1); }

@@ -230,8 +230,10 @@ SCREENS.mcourse = function(cid){
     var selSec = PREF.get("selSec_" + cid, null);
     secs.forEach(function(s){
       var isSel = selSec === s.id;
-      var box = h("div", { class: "det", style: "border-inline-start:6px solid " + (isSel ? "#b3261e" : "#3f3d9e") });
-      box.innerHTML = '<div class="hd" style="' + (isSel ? "background:#3f3d9e;color:#fff" : "background:#efeefb") + '"><span class="t" style="font-size:16.5px">' + esc(s.name || ("القسم " + s.section)) + (isSel ? ' <span style="font-size:12px;background:#b3261e;border-radius:10px;padding:1px 8px">المختار</span>' : '') + '</span><span class="st">' + arNum((s.modules || []).length) + '</span></div><div class="bd"></div>';
+      var markOn = PREF.get("marker_" + cid, -1) === s.section;
+      var star = s.section > 0 ? (markOn ? '⭐ ' : '<span style="opacity:.3">☆</span> ') : '';
+      var box = h("div", { class: "det", style: "border-inline-start:6px solid " + (markOn ? "#e0a420" : isSel ? "#b3261e" : "#3f3d9e") });
+      box.innerHTML = '<div class="hd" style="' + (isSel ? "background:#3f3d9e;color:#fff" : "background:#efeefb") + '"><span class="t" style="font-size:16.5px">' + star + esc(s.name || ("القسم " + s.section)) + (markOn ? ' <span style="font-size:12px;background:#f6c343;color:#4a2c00;border-radius:10px;padding:1px 8px">مميّز</span>' : '') + (isSel ? ' <span style="font-size:11px;background:#b3261e;border-radius:10px;padding:1px 7px">مفتوح</span>' : '') + '</span><span class="st">' + arNum((s.modules || []).length) + '</span></div><div class="bd"></div>';
       var bd = box.querySelector(".bd");
       var OPN = (window.OPEN_SECS = window.OPEN_SECS || {})[cid] = (window.OPEN_SECS[cid] || {});
       if (window.EXAM_RE && EXAM_RE.test(s.name || "")){ box.style.borderInlineStartColor = "#c9862b"; box.querySelector(".hd").style.background = isSel ? "#854F0B" : "#FAEEDA"; if (!isSel) box.querySelector(".hd").style.color = "#633806"; }
@@ -255,9 +257,8 @@ SCREENS.mcourse = function(cid){
       up.onclick = function(){ chooseUploadSource(cid, s.section, s.name); };
       bd.appendChild(up);
       if (typeof toggleHighlight === "function" && s.section > 0){
-        var markOn = PREF.get("marker_" + cid, -1) === s.section;
-        var hlb = h("button", { class: "btn sm", style: "margin-top:6px;margin-inline-start:6px" }, markOn ? "🔦 أزل التمييز" : "🔦 سلّط الضوء");
-        hlb.onclick = function(){ var on = !(PREF.get("marker_" + cid, -1) === s.section); PREF.set("marker_" + cid, on ? s.section : -1); toggleHighlight(cid, s.section, on); };
+        var hlb = h("button", { class: "btn sm" + (markOn ? " acc" : ""), style: "margin-top:6px;margin-inline-start:6px" }, markOn ? "أزل التمييز" : "⭐ ميّز هذا الأسبوع");
+        hlb.onclick = function(){ toggleHighlight(cid, s.section, !markOn); };
         bd.appendChild(hlb);
       }
       m.appendChild(box);

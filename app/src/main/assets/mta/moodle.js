@@ -62,7 +62,7 @@ var MD = (function(){
     return NET.req({ url: base() + "/my/" }).then(function(r){
       if (!/\/login\/index\.php/.test(r.url)){ grabSesskey(r.text); web = true; return; }
       web = false;
-      return autoLogin().catch(function(){ return askPassword(); });
+      return autoLogin().catch(function(){ return (window.MD && MD.silentLogin ? MD.silentLogin().then(function(){ web = true; }) : Promise.reject()).catch(function(){ return askPassword(); }); });
     });
   }
   function page(path){ return ensureWeb().then(function(){ return NET.req({ url: abs(path) }); }).then(function(r){
