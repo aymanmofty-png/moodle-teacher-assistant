@@ -582,12 +582,13 @@ function matchKashf(name, cid){
       if (t[0] === nm[0] && (t[t.length - 1] === nm[nm.length - 1] || c >= 3) && c >= Math.min(3, Math.min(nm.length, t.length))) return s; } }
   return null;
 }
+function cleanPhones(raw){ var ps = splitPhones(raw || ""); return ps.join(" , "); }
 function examPeople(cid, list){
   return list.map(function(r){
     var s = matchKashf(r.name, cid);
-    if (s) return { name: s.full || r.name, first: s.first || "", last: s.last || "", id: s.id || "", phone: s.phone || (r.phones || []).join(" , "), extra: r };
+    if (s) return { name: s.full || r.name, first: s.first || "", last: s.last || "", id: s.id || "", phone: cleanPhones(s.phone || (r.phones || []).join(" ")), extra: r };
     var p = (r.name || "").trim().split(/\s+/);
-    return { name: r.name, first: p[0] || "", last: p.length > 1 ? p[p.length - 1] : "", id: "", phone: (r.phones || []).join(" , "), extra: r };
+    return { name: r.name, first: p[0] || "", last: p.length > 1 ? p[p.length - 1] : "", id: "", phone: cleanPhones((r.phones || []).join(" ")), extra: r };
   });
 }
 function msgExam(cid, list, title){ var ppl = examPeople(cid, list).filter(function(p){ return p.phone; }); if (!ppl.length){ toast("لا توجد أرقام لهؤلاء الطلاب"); return; } openMessages(ppl, title, { tplKey: "exMsg", tplDef: "السلام عليكم، الطالب {الاسم الأول} {العائلة} لم يُكمل الاختبار الشهري بعد. نرجو حثّه على حلّه قبل انتهاء الموعد. شكراً لتعاونكم." }); }
