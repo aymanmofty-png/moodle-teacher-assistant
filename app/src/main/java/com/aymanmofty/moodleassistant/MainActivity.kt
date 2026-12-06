@@ -485,6 +485,8 @@ class MainActivity : AppCompatActivity() {
     private fun renderHtmlImage(id: String, html: String, widthPx: Int) {
         val w = WebView(this)
         w.settings.javaScriptEnabled = false
+        w.settings.useWideViewPort = true
+        w.settings.loadWithOverviewMode = true
         w.setBackgroundColor(Color.WHITE)
         root.addView(w, 0, FrameLayout.LayoutParams(widthPx, 50))
         var done = false
@@ -694,6 +696,28 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (_: Throwable) {}
         }
+
+        @JavascriptInterface
+        fun setAuth(url: String, token: String) { try { OpWorker.setAuth(this@MainActivity, url, token) } catch (_: Throwable) {} }
+
+        @JavascriptInterface
+        fun opEnqueue(opsJson: String) {
+            try {
+                OpWorker.enqueue(this@MainActivity, opsJson)
+                if (Build.VERSION.SDK_INT >= 33 && !notifAsked && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    notifAsked = true; runOnUiThread { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                }
+            } catch (_: Throwable) {}
+        }
+
+        @JavascriptInterface
+        fun opList(): String = try { OpWorker.list(this@MainActivity) } catch (_: Throwable) { "[]" }
+
+        @JavascriptInterface
+        fun opClear(id: String) { try { OpWorker.clear(this@MainActivity, id) } catch (_: Throwable) {} }
+
+        @JavascriptInterface
+        fun opFlush() { try { OpWorker.flushNow(this@MainActivity) } catch (_: Throwable) {} }
 
         @JavascriptInterface
         fun smsQueue(batch: String, items: String) { SmsService.queue(this@MainActivity, batch, items) }

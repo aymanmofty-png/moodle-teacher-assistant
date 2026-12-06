@@ -547,12 +547,9 @@ var TRANSIENT = /(502|503|504|429|مشغول|الإنترنت|الشبكة|timeo
     opts = opts || {};
     var done = opts.done;
     opts.done = function(o){
-      var tr = o.steps.filter(function(s){ return s.status === "fail" && TRANSIENT.test(s.err || ""); });
-      o.auto = o.auto || 0;
-      if (tr.length && o.auto < 4){
-        var wait = [30, 120, 300, 600][o.auto++] * 1000; o.retryAt = Date.now() + wait;
-        setTimeout(function(){ o.retryAt = 0; if (TASK.cur && TASK.cur.state === "run" && TASK.cur !== o){ o.auto--; opts.done(o); return; } TASK.resume(o, true); minTask(); }, wait);
-      } else if (done) done(o);
+      var fl = o.steps.filter(function(s){ return s.status === "fail"; });
+      if (fl.length && !o._asked){ o._asked = true; if (typeof askDefer === "function"){ askDefer(o, done); return; } }
+      if (done) done(o);
     };
     return _start(title, steps, opts);
   };

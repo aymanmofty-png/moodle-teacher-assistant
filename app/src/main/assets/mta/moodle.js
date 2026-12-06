@@ -139,6 +139,7 @@ var MD = (function(){
     login: function(url, user, pass){ return getTokenAndInfo(url, user, pass).then(function(){ return webLogin(user, pass).catch(function(){}); }); },
     logout: function(){ st = null; DB.set("moodle", null); courses = null; contents = {}; web = false; },
     courses: myCourses, contents: getContents, findCm: findCm, sesskey: function(){ return sk; }, ensureWeb: ensureWeb,
+    flat: function(params){ return flat(params || {}, ""); },
     clearCache: function(){ contents = {}; courses = null; }
   };
 })();

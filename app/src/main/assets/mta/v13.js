@@ -106,9 +106,11 @@ SCREENS.mforumall = function(a){
     function send(x, ta, stt, c, tag, goNext){
       var txt = ta.value.trim(); if (!txt){ toast("اكتب ردّاً"); return; }
       stt.textContent = "يُرفع في الخلفية…"; ta.disabled = true;
+      function showMine(){ if (c.querySelector(".myReply")) return; var mine = h("div", { class: "myReply", style: "margin-top:6px;background:#e8f5ec;border:1px solid #b9e0c5;border-radius:8px;padding:6px;line-height:1.7" }, '<b style="color:#1d6b3a">ردّك:</b> ' + esc(txt)); c.insertBefore(mine, stt); }
       TASK.start("رد منتدى: " + x.author, [{ type: "freply", label: x.author, spec: { postid: x.pid, subject: "رد: " + (x.dname || ""), message: esc(txt).replace(/\n/g, "<br>") } }], { minimized: true, done: function(o){
-        if (o.steps[0].status === "ok"){ x.replied = true; x.isNew = false; c.style.background = "#eef8f1"; c.style.borderColor = "#b9e0c5"; tag.textContent = "رددتَ ✓"; stt.textContent = "تم الرد ✓"; }
-        else { ta.disabled = false; stt.textContent = "فشل الرفع، سيعيد المحاولة من شريط العمليات"; }
+        var s0 = o.steps[0];
+        if (s0.status === "ok"){ x.replied = true; x.isNew = false; c.style.background = "#eef8f1"; c.style.borderColor = "#b9e0c5"; tag.textContent = "رددتَ ✓"; stt.textContent = /مؤجّل/.test(s0.note || "") ? "سيُرفع في الخلفية ⏳" : "تم الرد ✓"; showMine(); ta.style.display = "none"; }
+        else { ta.disabled = false; stt.textContent = "لم يُرفع بعد — افتح شريط العمليات للمحاولة أو التأجيل"; }
       } });
       if (goNext){ var cards = list.querySelectorAll(".q textarea"); for (var i = 0; i < cards.length; i++){ if (cards[i] === ta){ for (var j = i + 1; j < cards.length; j++){ if (!cards[j].disabled){ cards[j].focus(); cards[j].scrollIntoView({ block: "center" }); break; } } break; } } }
     }
@@ -150,16 +152,36 @@ SCREENS.mforumall = function(a){
 /* =========================================================
    ٢. لوحة الإنجاز: إطارات، ٣ طلاب في الصف
    ========================================================= */
+var ACHIEVE_THEMES = { "بنفسجي": { pri: "#3f3d9e", soft: "#eeedfb", acc: "#b8762a", ink: "#23213f" }, "ذهبي": { pri: "#9a6b1a", soft: "#fdf6e6", acc: "#7a1f3d", ink: "#3d2a05" }, "أخضر": { pri: "#1d6b3a", soft: "#e8f5ec", acc: "#9a6b1a", ink: "#0f3d20" }, "أزرق": { pri: "#185FA5", soft: "#E6F1FB", acc: "#0F6E56", ink: "#0C2C4F" }, "عنابي": { pri: "#7a1f3d", soft: "#fbeaf0", acc: "#b8762a", ink: "#3d0f1f" } };
 achieveImg = function(cname, g){
-  var S2 = MS();
-  var cells = g.l.map(function(u){ return '<div style="background:#fff;border:2px solid ' + S2.soft + ';border-radius:14px;padding:12px 8px;text-align:center;font-weight:800;color:' + S2.ink + ';display:flex;align-items:center;justify-content:center;min-height:70px;word-break:break-word;font-size:20px;line-height:1.35">⭐ ' + esc(u.fullname) + '</div>'; }).join("");
-  var html = '<div dir="rtl" style="font-family:Tahoma,Arial;background:' + S2.soft + ';padding:34px;width:1000px;box-sizing:border-box">' +
-    '<div style="background:' + S2.pri + ';color:#fff;border-radius:22px;padding:24px;text-align:center;margin-bottom:22px"><div style="font-size:50px">🏆</div><div style="font-size:40px;font-weight:bold">لوحة الشرف</div><div style="font-size:27px;margin-top:6px">' + esc(g.t) + '</div><div style="font-size:21px;opacity:.85;margin-top:4px">' + esc(cname) + '</div></div>' +
-    '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">' + cells + '</div>' +
-    '<div style="text-align:center;font-size:25px;color:' + S2.acc + ';font-weight:bold;margin-top:22px">بارك الله فيكم، وإلى مزيد من التميز 👏</div>' +
-    '<div style="background:' + S2.ink + ';color:#fff;border-radius:14px;padding:12px;text-align:center;font-size:21px;margin-top:16px">المعلم / أ. أيمن المفتي</div></div>';
-  htmlImage(html, "لوحة_الإنجاز.png", "لوحة الإنجاز");
+  var themeNames = Object.keys(ACHIEVE_THEMES);
+  var curTheme = PREF.get("achTheme", "بنفسجي"), curTpl = PREF.get("achTpl", "cards");
+  var body = h("div", null);
+  body.appendChild(h("p", { class: "mut", style: "margin:2px 0" }, "النمط:"));
+  var tplRow = h("div", { class: "row", style: "flex-wrap:wrap" });
+  [["cards", "بطاقات"], ["list", "قائمة"], ["grid", "شبكة ٣"]].forEach(function(t){ var b = h("button", { class: "chip" + (curTpl === t[0] ? " on" : "") }, t[1]); b.onclick = function(){ curTpl = t[0]; [].forEach.call(tplRow.children, function(c){ c.classList.remove("on"); }); b.classList.add("on"); }; tplRow.appendChild(b); });
+  body.appendChild(tplRow);
+  body.appendChild(h("p", { class: "mut", style: "margin:8px 0 2px" }, "اللون:"));
+  var colRow = h("div", { class: "row", style: "flex-wrap:wrap" });
+  themeNames.forEach(function(n){ var p = ACHIEVE_THEMES[n]; var b = h("button", { class: "chip" + (curTheme === n ? " on" : ""), style: "border:2px solid " + p.pri + ";color:" + p.pri }, n); b.onclick = function(){ curTheme = n; [].forEach.call(colRow.children, function(c){ c.classList.remove("on"); }); b.classList.add("on"); }; colRow.appendChild(b); });
+  body.appendChild(colRow);
+  modal("لوحة الشرف: اختر النمط واللون", body, [{ t: "أنشئ الصورة", pri: true, fn: function(){ PREF.set("achTheme", curTheme); PREF.set("achTpl", curTpl); renderAchieve(cname, g, ACHIEVE_THEMES[curTheme], curTpl); } }, { t: "إلغاء" }]);
 };
+function renderAchieve(cname, g, S2, tpl){
+  var teacher = PREF.get("teacherName", "المعلم أيمن المفتي");
+  var names = (g.l || []).map(function(u){ return u.fullname; });
+  var inner;
+  if (!names.length) inner = '<div style="text-align:center;padding:30px;font-size:22px;color:' + S2.acc + '">لا يوجد طلاب في هذه الفئة بعد</div>';
+  else if (tpl === "list") inner = '<div style="display:flex;flex-direction:column;gap:8px">' + names.map(function(n, i){ return '<div style="background:#fff;border-radius:12px;padding:12px 14px;font-weight:700;color:' + S2.ink + ';font-size:19px;display:flex;align-items:center;gap:10px"><span style="background:' + S2.pri + ';color:#fff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;font-size:15px">' + arNum(i + 1) + '</span>⭐ ' + esc(n) + '</div>'; }).join("") + '</div>';
+  else { var cols = tpl === "grid" ? 3 : 2; inner = '<div style="display:grid;grid-template-columns:repeat(' + cols + ',1fr);gap:10px">' + names.map(function(n){ return '<div style="background:#fff;border:2px solid ' + S2.soft + ';border-radius:14px;padding:14px 8px;text-align:center;font-weight:800;color:' + S2.ink + ';min-height:64px;display:flex;align-items:center;justify-content:center;word-break:break-word;font-size:18px;line-height:1.4">⭐ ' + esc(n) + '</div>'; }).join("") + '</div>'; }
+  var html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
+    '<body style="margin:0"><div dir="rtl" style="font-family:Tahoma,Arial;background:' + S2.soft + ';padding:22px;box-sizing:border-box;width:100%">' +
+    '<div style="background:' + S2.pri + ';color:#fff;border-radius:20px;padding:20px;text-align:center;margin-bottom:18px"><div style="font-size:44px">🏆</div><div style="font-size:30px;font-weight:bold">لوحة الشرف</div><div style="font-size:20px;margin-top:6px">' + esc(g.t) + '</div><div style="font-size:16px;opacity:.85;margin-top:4px">' + esc(cname) + '</div></div>' +
+    inner +
+    '<div style="text-align:center;font-size:19px;color:' + S2.acc + ';font-weight:bold;margin-top:18px">بارك الله فيكم، وإلى مزيد من التميز 👏</div>' +
+    '<div style="background:' + S2.ink + ';color:#fff;border-radius:12px;padding:10px;text-align:center;font-size:16px;margin-top:14px">إعداد ' + esc(teacher) + '</div></div></body></html>';
+  htmlImage(html, "لوحة_الشرف.png", "لوحة الشرف");
+}
 
 /* =========================================================
    ٣. تسليط الضوء على أسبوع (أو إزالته) من بطاقة القسم
@@ -376,7 +398,11 @@ function examDetails(detailUrl){
       return c;
     });
   }
-  return fetchPage(detailUrl, 0).then(function(){ return all; });
+  return fetchPage(detailUrl, 0).then(function(){
+    var seenS = {}, uniq = [];
+    all.forEach(function(r){ var k = r.id ? "i" + r.id : "n" + r.name; if (seenS[k]) return; seenS[k] = 1; uniq.push(r); });
+    return uniq;
+  });
 }
 function examRunReport(cid, examV){
   var urlP = examReportUrlCache[cid] ? Promise.resolve(examReportUrlCache[cid]) : examReportUrl(cid).then(function(u){ examReportUrlCache[cid] = u; return u; });
@@ -395,38 +421,41 @@ SCREENS.mexams = function(cid){
   if (!cid){ MD.courses().then(function(cs){ cs = cs.filter(function(c){ return !EXAM_RE.test(c.name); }); if (cs.length === 1) go("mexams", cs[0].id); else { var b = h("div"); cs.forEach(function(c){ var it = h("button", { class: "list-item", style: "width:100%;text-align:start" }, '<b>' + esc(c.name) + '</b>'); it.onclick = function(){ go("mexams", c.id); }; b.appendChild(it); }); $("main").innerHTML = ""; $("ttl").textContent = "الامتحانات الشهرية"; var cc = h("div", { class: "card" }, '<h2>اختر الشعبة</h2>'); cc.appendChild(b); $("main").appendChild(cc); } }); return; }
   $("ttl").textContent = "الامتحانات الشهرية";
   logView("core_course_view_course", { courseid: cid });
-  var m = $("main"); m.innerHTML = '<div class="card"><p class="mut">يفتح تقرير المتابعة من الموقع…</p></div>';
   var token = CUR;
-  examReportUrl(cid).then(function(url){
-    examReportUrlCache[cid] = url;
-    return examSelectForm(url);
-  }).then(function(S){
+  /* افتح فوراً من المحفوظ، ثم حدّث قائمة الاختبارات في الخلفية */
+  BIG.get("cv_exopts_" + cid).then(function(c){ return c && c.data; }).catch(function(){ return null; }).then(function(cachedOpts){
     if (CUR !== token) return;
-    drawExamHome(cid, S.opts);
-  }, function(e){
-    if (CUR !== token) return;
-    m.innerHTML = "";
-    var cc = h("div", { class: "card" }, '<div class="alert">' + esc(e.message) + '</div>');
-    cc.appendChild(btn("صفحة الموقع", "pri", function(){ siteExamReport(cid); }));
-    m.appendChild(cc);
+    drawExamHome(cid, cachedOpts || [], !cachedOpts);
+    examReportUrl(cid).then(function(url){ examReportUrlCache[cid] = url; return examSelectForm(url); }).then(function(S){
+      if (CUR !== token || CUR.s !== "mexams") return;
+      BIG.set("cv_exopts_" + cid, { t: Date.now(), data: S.opts });
+      fillExamOpts(cid, S.opts);
+    }, function(e){ if (CUR === token) { var st = document.getElementById("exOptsNote"); if (st) st.innerHTML = '<span class="mut">تعذّر تحديث قائمة الاختبارات (' + esc(e.message) + '). استخدم «صفحة الموقع».</span>'; } });
   });
 };
-function drawExamHome(cid, opts){
+function drawExamHome(cid, opts, loading){
   var m = $("main"); m.innerHTML = "";
   var hd = h("div", { class: "card" }, '<h2>📝 الامتحانات الشهرية</h2><p class="mut">اختر الاختبار المركزي لعرض نتائج شعبتك.</p>');
   m.appendChild(hd);
-  var sel = h("select", { style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:9px" });
-  var last = PREF.get("exLastV_" + cid, "");
-  opts.forEach(function(o){ var op = h("option", { value: o.v }, o.t); if (o.v === last) op.selected = true; sel.appendChild(op); });
+  var sel = h("select", { id: "exSel", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:9px" });
   hd.appendChild(sel);
+  hd.appendChild(h("div", { id: "exOptsNote", style: "margin-top:4px" }, loading ? '<span class="mut">يحمّل قائمة الاختبارات…</span>' : ''));
   var tools = h("div", { class: "tools" });
-  tools.appendChild(btn("اعرض النتائج", "pri", function(){ loadExam(cid, sel.value, sel.options[sel.selectedIndex].textContent, false); }));
-  tools.appendChild(btn("حدّث من الموقع", "", function(){ loadExam(cid, sel.value, sel.options[sel.selectedIndex].textContent, true); }));
+  tools.appendChild(btn("اعرض النتائج", "pri", function(){ if (!sel.value) { toast("انتظر تحميل قائمة الاختبارات"); return; } loadExam(cid, sel.value, sel.options[sel.selectedIndex].textContent, false); }));
+  tools.appendChild(btn("حدّث من الموقع", "", function(){ if (!sel.value) return; loadExam(cid, sel.value, sel.options[sel.selectedIndex].textContent, true); }));
   tools.appendChild(btn("صفحة الموقع", "", function(){ siteExamReport(cid); }));
   hd.appendChild(tools);
   var out = h("div", { id: "exOut" }); m.appendChild(out);
-  /* يفتح آخر اختبار محفوظ فوراً */
-  if (last){ BIG.get("cv_exr_" + cid + "_" + last).then(function(c){ if (c && c.data) drawExamRes(cid, last, c.data, c.t); }); }
+  fillExamOpts(cid, opts);
+  var last = PREF.get("exLastV_" + cid, "");
+  if (last){ BIG.get("cv_exr_" + cid + "_" + last).then(function(c){ if (c && c.data && CUR.s === "mexams") drawExamRes(cid, last, c.data, c.t); }); }
+}
+function fillExamOpts(cid, opts){
+  var sel = document.getElementById("exSel"); if (!sel || !opts || !opts.length) return;
+  var last = PREF.get("exLastV_" + cid, ""), cur = sel.value;
+  sel.innerHTML = "";
+  opts.forEach(function(o){ var op = h("option", { value: o.v }, o.t); if (o.v === (cur || last)) op.selected = true; sel.appendChild(op); });
+  var note = document.getElementById("exOptsNote"); if (note) note.innerHTML = "";
 }
 function loadExam(cid, v, label, force){
   PREF.set("exLastV_" + cid, v);
@@ -525,3 +554,37 @@ function exportExam(fmt, data, rows){
   };
 })();
 
+
+/* =========================================================
+   طابور الرفع المؤجّل في الخلفية (٦ محاولات ثم خيار الرفع لاحقاً)
+   ========================================================= */
+var STEPX_WS = {
+  freply: function(s){ return [{ fn: "mod_forum_add_discussion_post", params: MD.flat({ postid: s.postid, subject: s.subject, message: s.message }) }]; },
+  gsave: function(s){ return [{ fn: "mod_assign_save_grade", params: MD.flat({ assignmentid: s.aid, userid: s.uid, grade: s.grade, attemptnumber: -1, addattempt: 0, workflowstate: "", applytoall: 1, plugindata: { assignfeedbackcomments_editor: { text: String(s.fb || ""), format: 2 } } }) }]; }
+};
+function ensureAuth(){ try { if (window.MTA && MTA.setAuth && MD.logged()) MTA.setAuth(MD.base(), MD.st().token); } catch(e){} }
+function askDefer(o, done){
+  var fl = o.steps.filter(function(s){ return s.status === "fail"; });
+  var canBg = fl.filter(function(s){ return STEPX_WS[s.type]; }).length;
+  var body = h("div", null, '<p>تعذّر إتمام <b>' + arNum(fl.length) + '</b> عملية بعد ٦ محاولات (الموقع مضغوط على الأرجح).</p>' + (canBg ? '<p class="mut">«الرفع لاحقاً» يحفظها ويرفعها في الخلفية حتى تنجح، ويصلك إشعار عند النجاح.</p>' : '<p class="mut">سيُعاد محاولتها تلقائياً عند فتح التطبيق لاحقاً.</p>'));
+  modal("لم تكتمل بعض العمليات", body, [
+    { t: "حاول مجدداً الآن", pri: true, fn: function(){ o._asked = false; TASK.resume(o, true); } },
+    { t: canBg ? "الرفع لاحقاً في الخلفية" : "لاحقاً عند الفتح", fn: function(){ deferSteps(o); if (done) done(o); } },
+    { t: "تجاهل", fn: function(){ if (done) done(o); } }
+  ]);
+}
+function deferSteps(o){
+  ensureAuth();
+  var ops = [];
+  o.steps.forEach(function(s){
+    if (s.status !== "fail") return;
+    if (STEPX_WS[s.type]){ ops.push({ id: uid(), label: (o.title + " — " + s.label).slice(0, 80), calls: STEPX_WS[s.type](s.spec) }); s.status = "ok"; s.note = "مؤجّل للرفع في الخلفية ⏳"; }
+    else s.note = "سيُكمل عند فتح التطبيق لاحقاً";
+  });
+  if (ops.length && window.MTA && MTA.opEnqueue){ try { MTA.opEnqueue(JSON.stringify(ops)); toast("حُفظ " + arNum(ops.length) + " عملية للرفع في الخلفية ⏳", 4000); } catch(e){ toast("تعذّر جدولة الرفع الخلفي"); } }
+  else if (ops.length) toast("الرفع الخلفي غير متاح على هذا الجهاز");
+  else toast("ستُستكمل عند فتح التطبيق");
+  try { TASK.open(o); } catch(e){}
+}
+/* عند فتح التطبيق: ثبّت بيانات الدخول للطابور، وادفعه ليكمل ما تبقى */
+setTimeout(function(){ ensureAuth(); try { if (window.MTA && MTA.opFlush) MTA.opFlush(); } catch(e){} }, 3500);

@@ -141,7 +141,9 @@ var TASK = (function(){
         var s = o.steps[i]; s.status = "run"; s.err = ""; s.note = ""; paint(); native(o, s.label);
         var fx = STEPX[s.type] || o.fx && o.fx[s.type];
         if (!fx){ s.status = "fail"; s.err = "لا يمكن استكمال هذه الخطوة بعد إغلاق التطبيق"; return; }
-        return fx(s.spec, s).then(function(note){ s.status = "ok"; if (note) s.note = note; diag({ kind: "stepok", title: o.title, label: s.label, note: s.note || "" }); }, function(e){ s.status = "fail"; s.err = e.message || String(e); diag({ kind: "step", title: o.title, label: s.label, err: s.err }); })
+        var transient = window.TRANSIENT || /(502|503|504|429|مشغول|الإنترنت|الشبكة|timeout|انقطع|تعذّر الوصول|network|reset|aborted)/i;
+        function tryFx(n){ return fx(s.spec, s).catch(function(e){ var msg = e.message || String(e); if (n < 5 && !stop && transient.test(msg)){ s.note = "تعذّر الاتصال، محاولة " + arNum(n + 2) + " من ٦…"; paint(); return new Promise(function(r){ setTimeout(r, 2500); }).then(function(){ return tryFx(n + 1); }); } throw e; }); }
+        return tryFx(0).then(function(note){ s.status = "ok"; s.note = (note || ""); diag({ kind: "stepok", title: o.title, label: s.label, note: s.note || "" }); }, function(e){ s.status = "fail"; s.err = e.message || String(e); diag({ kind: "step", title: o.title, label: s.label, err: s.err }); })
           .then(function(){ save(); paint(); });
       });
     });
