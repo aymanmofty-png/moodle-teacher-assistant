@@ -691,3 +691,6 @@ setTimeout(function(){ ensureAuth(); try { if (window.MTA && MTA.opFlush) MTA.op
     });
   };
 })();
+
+/* ترقية لمرة واحدة: المقدمة الافتراضية لواتساب تصبح 972 (الأكثر نجاحاً)، مع إبقاء التذكّر لكل رقم */
+(function(){ try { if (!PREF.get("ccMig972", false)){ PREF.set("cc", "972"); PREF.set("ccMig972", true); } } catch(e){} })();

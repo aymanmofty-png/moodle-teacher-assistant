@@ -107,7 +107,7 @@ SCREENS.classv = function(id){
 var PH = [["{الاسم الأول}","first"],["{العائلة}","last"],["{الاسم الكامل}","name"],["{الهوية}","id"]];
 function fillMsg(tpl, s){ var t = tpl; PH.forEach(function(p){ t = t.split(p[0]).join(s[p[1]] || ""); }); return t.replace(/[ \t]{2,}/g, " ").trim(); }
 function intlPhone(p){
-  var d = digits(p), cc = PREF.get("cc", "970");
+  var d = digits(p), cc = PREF.get("cc", "972");
   if (!d) return "";
   if (d.indexOf("00") === 0) return d.slice(2);
   if (d.indexOf(cc) === 0 || d.indexOf("972") === 0) return d;
@@ -143,7 +143,7 @@ SCREENS.msgs = function(arg){
   var opt = h("div", { class: "opts" });
   var mode = h("select"); [["auto","SMS تلقائي من شريحتي"],["sms","SMS واحدة واحدة (زر التالي)"],["wa","واتساب واحدة واحدة (زر التالي)"]].forEach(function(x){ mode.appendChild(h("option", { value: x[0] }, x[1])); });
   mode.value = PREF.get("msgMode", "auto"); mode.onchange = function(){ PREF.set("msgMode", mode.value); };
-  var cc = h("input", { value: PREF.get("cc", "970"), dir: "ltr" }); cc.onchange = function(){ PREF.set("cc", digits(cc.value) || "970"); };
+  var cc = h("input", { value: PREF.get("cc", "972"), dir: "ltr" }); cc.onchange = function(){ PREF.set("cc", digits(cc.value) || "972"); };
   var d1 = h("div", null, '<label>طريقة الإرسال</label>'); d1.appendChild(mode);
   var d2 = h("div", null, '<label>مفتاح الدولة لواتساب</label>'); d2.appendChild(cc);
   opt.appendChild(d1); opt.appendChild(d2); c.appendChild(opt);

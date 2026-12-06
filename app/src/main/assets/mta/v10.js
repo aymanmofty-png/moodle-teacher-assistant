@@ -285,7 +285,7 @@ function waNum(phone, v){
   if (raw.indexOf("00") === 0) raw = raw.slice(2);
   if (v === "none") return raw;
   var m = /^(970|972)(\d+)$/.exec(raw), local = m ? m[2].replace(/^0+/, "") : raw.replace(/^0+/, "");
-  var cc = v || WACC[waKey(phone)] || (m ? m[1] : PREF.get("cc", "970"));
+  var cc = v || WACC[waKey(phone)] || (m ? m[1] : PREF.get("cc", "972"));
   if (cc === "none") return raw;
   return cc + local;
 }
@@ -350,7 +350,7 @@ function runStep(b, idxs, texts, kind){
     }
     body.appendChild(t);
     var t2 = h("div", { class: "tools" });
-    t2.appendChild(btn("✓ أُرسلت", "pri", function(){ SENDS.set(b, k, "ok"); msgLog({ uid: it.uid, name: it.name, id: it.idn, phone: it.phone }, texts[k], kind); if (kind === "wa" && it.phone){ WACC[waKey(it.phone)] = used || WACC[waKey(it.phone)] || PREF.get("cc", "970"); DB.set("waCC", WACC); } i++; draw(); }));
+    t2.appendChild(btn("✓ أُرسلت", "pri", function(){ SENDS.set(b, k, "ok"); msgLog({ uid: it.uid, name: it.name, id: it.idn, phone: it.phone }, texts[k], kind); if (kind === "wa" && it.phone){ WACC[waKey(it.phone)] = used || WACC[waKey(it.phone)] || PREF.get("cc", "972"); DB.set("waCC", WACC); } i++; draw(); }));
     t2.appendChild(btn("✗ لم تُرسل", "", function(){ SENDS.set(b, k, "fail", kind === "wa" ? "لم يفتح واتساب" : "لم تُرسل"); i++; draw(); }));
     t2.appendChild(btn("تخطَّ", "", function(){ i++; draw(); }));
     if (i) t2.appendChild(btn("السابق", "", function(){ i--; draw(); }));
