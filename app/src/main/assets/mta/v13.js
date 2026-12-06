@@ -20,6 +20,34 @@ function atrackSetGrade(cid, aid, uid, grade){
 AREA.mforumall = "";
 function fseenKey(cid){ return "fseen_" + cid; }
 STEPX.freply = function(s){ return MD.ws("mod_forum_add_discussion_post", { postid: s.postid, subject: s.subject, message: s.message }, true).then(function(){ return "أُرسل الرد"; }); };
+/* حذف ردّك على مشاركة */
+function forumDeleteReply(x, mine){
+  var last = x.myPosts[x.myPosts.length - 1]; if (!last){ toast("لا يوجد رد"); return; }
+  if (!confirm("حذف ردّك؟ لا يمكن التراجع.")) return;
+  busy(true, "يحذف الرد…");
+  MD.ws("mod_forum_delete_post", { postid: last.id }, true).then(function(){
+    busy(false); toast("حُذف الرد ✓"); x.myPosts.pop(); if (!x.myPosts.length) x.replied = false; if (mine && mine.parentNode) mine.parentNode.removeChild(mine);
+  }, function(e){ busy(false); if (confirm("تعذّر الحذف: " + e.message + "\nفتح صفحة الموقع لحذفه يدوياً؟")) openInApp(MD.base() + "/mod/forum/post.php?delete=" + last.id); });
+}
+/* تعديل ردّك (سريع عبر نموذج الموقع، أو صفحة الموقع) */
+function editPostWeb(pid, text){
+  return MD.page("/mod/forum/post.php?edit=" + pid).then(function(r){
+    var F = MD.harvest(r, function(f){ return f.querySelector("textarea[name='message[text]'], textarea[name^='message'], [name='message[text]']"); });
+    if (!F || !F.form) throw new Error("لم أجد نموذج التعديل");
+    MD.setF(F, "message[text]", "<p>" + esc(text).replace(/\n/g, "<br>") + "</p>");
+    var sub = F.form.querySelector("input[type=submit],button[type=submit]");
+    return MD.submit(F, sub && sub.name ? sub.name : null).then(function(r2){ if (/post\.php\?edit=/.test(r2.url || "")) throw new Error("لم يُقبل التعديل (ربما انتهى وقت التعديل أو لا صلاحية)"); return true; });
+  });
+}
+function forumEditReply(x, mine){
+  var last = x.myPosts[x.myPosts.length - 1]; if (!last){ toast("لا يوجد رد"); return; }
+  var ta = h("textarea", { rows: "3", style: "width:100%;border:1px solid var(--line);border-radius:8px;padding:6px" }); ta.value = htmlText(last.msg);
+  modal("عدّل ردّك", ta, [
+    { t: "أرسل التعديل", pri: true, fn: function(){ var txt = ta.value.trim(); if (!txt){ toast("اكتب النص"); return false; } busy(true, "يعدّل الرد…"); editPostWeb(last.id, txt).then(function(){ busy(false); toast("عُدّل الرد ✓"); last.msg = "<p>" + esc(txt).replace(/\n/g, "<br>") + "</p>"; if (mine){ var t2 = mine.querySelector(".myReplyTxt"); if (t2) t2.innerHTML = '<b style="color:#1d6b3a">ردّك:</b> ' + htmlSafe(last.msg); } }, function(e){ busy(false); if (confirm("تعذّر التعديل السريع: " + e.message + "\nفتح صفحة الموقع للتعديل؟")) openInApp(MD.base() + "/mod/forum/post.php?edit=" + last.id); }); } },
+    { t: "عدّل في صفحة الموقع", fn: function(){ openInApp(MD.base() + "/mod/forum/post.php?edit=" + last.id); } },
+    { t: "إلغاء" }
+  ]);
+}
 
 function forumFetchAll(cid, cmid){
   var me = MD.st().userid;
@@ -31,9 +59,9 @@ function forumFetchAll(cid, cmid){
       if (ci >= ds.length) return Promise.resolve(items);
       var d = ds[ci++];
       return MD.ws("mod_forum_get_discussion_posts", { discussionid: d.did, sortby: "created", sortdirection: "ASC" }).then(function(r){
-        var posts = r.posts || [], repliedParents = {};
-        posts.forEach(function(p){ if (p.author && p.author.id === me && p.parentid) repliedParents[p.parentid] = true; });
-        posts.forEach(function(p){ if (p.author && p.author.id === me) return; items.push({ fname: d.fname, dname: d.name, did: d.did, pid: p.id, author: (p.author && p.author.fullname) || "طالب", msg: p.message || "", created: p.timecreated || p.timemodified || 0, replied: !!repliedParents[p.id] }); });
+        var posts = r.posts || [], repliedParents = {}, myByParent = {};
+        posts.forEach(function(p){ if (p.author && p.author.id === me && p.parentid){ repliedParents[p.parentid] = true; (myByParent[p.parentid] = myByParent[p.parentid] || []).push({ id: p.id, msg: p.message || "" }); } });
+        posts.forEach(function(p){ if (p.author && p.author.id === me) return; items.push({ fname: d.fname, dname: d.name, did: d.did, pid: p.id, author: (p.author && p.author.fullname) || "طالب", msg: p.message || "", created: p.timecreated || p.timemodified || 0, replied: !!repliedParents[p.id], myPosts: myByParent[p.id] || [] }); });
       }, function(){}).then(next);
     }
     return next();
@@ -94,7 +122,17 @@ SCREENS.mforumall = function(a){
       var tt = h("div", { class: "qt" }, esc(x.author) + " "); tt.appendChild(tag);
       tt.appendChild(h("span", { class: "mut", style: "font-weight:400;font-size:12px" }, " · " + esc(x.dname))); c.appendChild(tt);
       c.appendChild(h("div", { style: "line-height:1.8;background:#fff;border-radius:8px;padding:6px;margin:4px 0" }, htmlSafe(x.msg)));
-      var ta = h("textarea", { rows: "2", placeholder: "اكتب ردّك…", style: "width:100%;border:1px solid var(--line);border-radius:8px;padding:6px" });
+      if (x.replied && x.myPosts && x.myPosts.length){
+        var last = x.myPosts[x.myPosts.length - 1];
+        var mine = h("div", { class: "myReply", style: "margin-top:6px;background:#e8f5ec;border:1px solid #b9e0c5;border-radius:8px;padding:6px;line-height:1.7" });
+        mine.appendChild(h("div", { class: "myReplyTxt" }, '<b style="color:#1d6b3a">ردّك:</b> ' + htmlSafe(last.msg)));
+        var erow = h("div", { class: "row", style: "margin-top:4px;flex-wrap:wrap" });
+        erow.appendChild(btn("✎ عدّل", "", function(){ forumEditReply(x, mine); }));
+        erow.appendChild(btn("🗑 احذف", "", function(){ forumDeleteReply(x, mine); }));
+        mine.appendChild(erow);
+        c.appendChild(mine);
+      }
+      var ta = h("textarea", { rows: "2", placeholder: x.replied ? "رد مرة أخرى…" : "اكتب ردّك…", style: "width:100%;border:1px solid var(--line);border-radius:8px;padding:6px" });
       var stt = h("div", { class: "mut", style: "font-size:12.5px;margin-top:4px" }, x.replied ? "لديك رد سابق على هذه المشاركة" : "");
       var row = h("div", { class: "row", style: "margin-top:6px;flex-wrap:wrap" });
       row.appendChild(btn("رد وانتقل ↓", "pri", function(){ send(x, ta, stt, c, tag, true); }));
@@ -478,6 +516,7 @@ function loadExam(cid, v, label, force){
     examRunReport(cid, v).then(function(rows){
       /* يُحفظ دائماً حتى لو انتقلت لمكان آخر، ويظهر فوراً عند العودة */
       BIG.set("cv_exr_" + cid + "_" + v, { t: Date.now(), data: { label: label, rows: rows } });
+      var sv = PREF.get("exSaved_" + cid, []); if (!sv.some(function(x){ return x.v === v; })){ sv.push({ v: v, label: label }); PREF.set("exSaved_" + cid, sv); }
       delete EX_LOADING[key];
       try { if (window.MTA && MTA.progressDone) MTA.progressDone("تقرير «" + label + "» جاهز ✓"); } catch(e){}
       if (CUR === token && CUR.s === "mexams"){ drawExamRes(cid, v, { label: label, rows: rows }, Date.now()); }
@@ -501,11 +540,13 @@ function drawExamRes(cid, v, data, t){
   /* أزرار */
   var tools = h("div", { class: "tools" });
   var notDone = none.concat(started);
-  tools.appendChild(btn("راسل من لم يُتمّ (" + arNum(notDone.length) + ")", "pri", function(){ msgExam(notDone, "متابعة الامتحان: " + data.label); }));
-  tools.appendChild(btn("راسل من لم يحاول (" + arNum(none.length) + ")", "", function(){ msgExam(none, "متابعة الامتحان: " + data.label); }));
+  tools.appendChild(btn("راسل من لم يُتمّ (" + arNum(notDone.length) + ")", "pri", function(){ msgExam(cid, notDone, "متابعة الامتحان: " + data.label); }));
+  tools.appendChild(btn("راسل من لم يحاول (" + arNum(none.length) + ")", "", function(){ msgExam(cid, none, "متابعة الامتحان: " + data.label); }));
+  tools.appendChild(btn("🏆 لوحة شرف للمتمّين (" + arNum(done.length) + ")", "", function(){ if (!done.length){ toast("لا يوجد من أتمّ بعد"); return; } achieveImg(data.label, { t: "متمّو " + data.label, l: done.map(function(r){ return { fullname: r.name }; }) }); }));
   tools.appendChild(btn("📞 اتصل بالتالي", "", function(){ importCallsFromExam(none.concat(started), data.label, true); }));
   tools.appendChild(btn("➕ أضف للمكالمات", "", function(){ importCallsFromExam(none.concat(started), data.label, false); }));
   tools.appendChild(btn("أعد كلمات مرور من لم يحاول", "", function(){ pwExam(none); }));
+  tools.appendChild(btn("📋 اعتمد كشف الشعبة", "", function(){ adoptKashf(cid); }));
   hd.appendChild(tools);
   var tools2 = h("div", { class: "tools" });
   ["xlsx", "pdf", "image"].forEach(function(f){ tools2.appendChild(btn({ xlsx: "Excel", pdf: "PDF", image: "صورة" }[f], "", function(){ exportExam(f, data, rows); })); });
@@ -520,7 +561,7 @@ function drawExamRes(cid, v, data, t){
       var it = h("div", { class: "list-item", style: "background:" + st[2] });
       var info = [r.id ? "#" + arNum(r.id) : "", r.grade && r.grade !== "—" ? "الدرجة " + arNum(r.grade) : "", r.pct && r.pct !== "—" ? arNum(r.pct) : "", r.date && r.date !== "—" ? arNum(r.date) : ""].filter(Boolean).join(" • ");
       it.appendChild(h("div", { class: "grow" }, '<b>' + esc(r.name) + '</b><span class="mut">' + esc(info) + '</span>'));
-      if (r.phones && r.phones.length){ it.appendChild(btn("📞", "", function(){ callOne(r); })); it.appendChild(btn("💬", "", function(){ msgExam([r], data.label); })); }
+      if (r.phones && r.phones.length){ it.appendChild(btn("📞", "", function(){ callOne(r); })); it.appendChild(btn("💬", "", function(){ msgExam(cid, [r], data.label); })); }
       else it.appendChild(h("span", { class: "mut", style: "font-size:12px" }, "لا رقم"));
       d.appendChild(it);
     });
@@ -528,8 +569,29 @@ function drawExamRes(cid, v, data, t){
   });
   function callOne(r){ if (window.MTA && MTA.openUrl) MTA.openUrl("tel:" + r.phones[0]); importCallsFromExam([r], data.label, false); }
 }
-function examPeople(list){ return list.map(function(r){ return { name: r.name, id: r.id, uid: null, phone: (r.phones || []).join(" , ") }; }); }
-function msgExam(list, title){ var ppl = examPeople(list).filter(function(p){ return p.phone; }); if (!ppl.length){ toast("لا توجد أرقام لهؤلاء الطلاب"); return; } openMessages(ppl, title, { tplKey: "exMsg", tplDef: "السلام عليكم، الطالب {الاسم الأول} لم يُكمل الاختبار الشهري بعد. نرجو حثّه على حلّه قبل انتهاء الموعد. شكراً لتعاونكم." }); }
+/* مطابقة اسم الطالب بكشوفك: الكشف المعتمد للشعبة أولاً، ثم باقي الكشوف */
+function commonTok(a, b){ return a.filter(function(x){ return b.indexOf(x) > -1; }).length; }
+function matchKashf(name, cid){
+  var nm = nmTokens(name); if (nm.length < 2) return null;
+  var adopted = PREF.get("exKashf_" + cid, "");
+  var order = CLASSES.slice();
+  if (adopted) order.sort(function(a, b){ return (b.id === adopted ? 1 : 0) - (a.id === adopted ? 1 : 0); });
+  for (var ci = 0; ci < order.length; ci++){ var cls = order[ci], rows = cls.rows || [];
+    for (var ri = 0; ri < rows.length; ri++){ var s = stuInfo(cls, rows[ri]); var t = nmTokens(s.full); if (t.length < 2) continue;
+      var c = commonTok(nm, t);
+      if (t[0] === nm[0] && (t[t.length - 1] === nm[nm.length - 1] || c >= 3) && c >= Math.min(3, Math.min(nm.length, t.length))) return s; } }
+  return null;
+}
+function examPeople(cid, list){
+  return list.map(function(r){
+    var s = matchKashf(r.name, cid);
+    if (s) return { name: s.full || r.name, first: s.first || "", last: s.last || "", id: s.id || "", phone: s.phone || (r.phones || []).join(" , "), extra: r };
+    var p = (r.name || "").trim().split(/\s+/);
+    return { name: r.name, first: p[0] || "", last: p.length > 1 ? p[p.length - 1] : "", id: "", phone: (r.phones || []).join(" , "), extra: r };
+  });
+}
+function msgExam(cid, list, title){ var ppl = examPeople(cid, list).filter(function(p){ return p.phone; }); if (!ppl.length){ toast("لا توجد أرقام لهؤلاء الطلاب"); return; } openMessages(ppl, title, { tplKey: "exMsg", tplDef: "السلام عليكم، الطالب {الاسم الأول} {العائلة} لم يُكمل الاختبار الشهري بعد. نرجو حثّه على حلّه قبل انتهاء الموعد. شكراً لتعاونكم." }); }
+function adoptKashf(cid){ if (!CLASSES.length){ toast("لا توجد كشوف محفوظة. أضف كشف الشعبة من «كشوفي»"); return; } var cur = PREF.get("exKashf_" + cid, ""); var b = h("div"); CLASSES.forEach(function(cls){ var it = h("button", { class: "list-item", style: "width:100%;text-align:start" }, '<b>' + esc(cls.name) + '</b><span class="mut">' + arNum((cls.rows || []).length) + ' طالباً' + (cls.id === cur ? ' • المعتمد ✓' : '') + '</span>'); it.onclick = function(){ PREF.set("exKashf_" + cid, cls.id); closeTop(); toast("اعتُمد «" + cls.name + "» لهذه الشعبة"); }; b.appendChild(it); }); modal("اعتمد كشف هذه الشعبة", b, [{ t: "إلغاء" }]); }
 function pwExam(list){ if (typeof STEPX.pwd !== "function"){ toast("ميزة كلمات المرور غير متاحة"); return; } if (!confirm("إعادة تعيين كلمات مرور " + arNum(list.length) + " طالباً لم يحاولوا؟")) return; TASK.start("كلمات مرور (امتحان)", list.map(function(r){ return { type: "pwd", label: r.name, spec: { id: r.id, name: r.name } }; }), { done: function(){} }); }
 function importCallsFromExam(list, label, startCall){
   var withPh = list.filter(function(r){ return r.phones && r.phones.length; });
@@ -601,3 +663,30 @@ function deferSteps(o){
 }
 /* عند فتح التطبيق: ثبّت بيانات الدخول للطابور، وادفعه ليكمل ما تبقى */
 setTimeout(function(){ ensureAuth(); try { if (window.MTA && MTA.opFlush) MTA.opFlush(); } catch(e){} }, 3500);
+
+/* =========================================================
+   متمّو الامتحانات الشهرية في لوحة الإنجاز الرئيسية
+   ========================================================= */
+(function(){
+  if (typeof SCREENS.achieve !== "function") return;
+  var _a = SCREENS.achieve;
+  SCREENS.achieve = function(cid){
+    _a(cid);
+    var tok = CUR;
+    var sv = PREF.get("exSaved_" + cid, []); if (!sv.length) return;
+    Promise.all(sv.map(function(e){ return BIG.get("cv_exr_" + cid + "_" + e.v).then(function(c){ return { e: e, d: c && c.data }; }).catch(function(){ return null; }); })).then(function(res){
+      if (CUR !== tok || CUR.s !== "achieve") return;
+      var hd = $("main").querySelector(".card"); if (!hd || hd.querySelector(".exAch")) return;
+      res.forEach(function(x){
+        if (!x || !x.d) return;
+        var done = (x.d.rows || []).filter(function(r){ return r.cat === "done"; });
+        if (!done.length) return;
+        var g = { t: "أتمّوا اختبار: " + x.e.label, l: done.map(function(r){ return { fullname: r.name }; }) };
+        var it = h("div", { class: "list-item exAch" }, '<div class="grow"><b>' + esc(g.t) + '</b><span class="mut">' + arNum(g.l.length) + ' طالباً</span></div>');
+        it.appendChild(btn("صورة التهنئة", "pri", function(){ achieveImg("", g); }));
+        it.appendChild(btn("نص", "", function(){ copyText("🌟 " + g.t + " 🌟\n" + g.l.map(function(u, i){ return arNum(i + 1) + ". " + u.fullname; }).join("\n") + "\nبارك الله فيكم وإلى مزيد من التميز 👏\nإعداد " + PREF.get("teacherName", "المعلم أيمن المفتي")); }));
+        hd.appendChild(it);
+      });
+    });
+  };
+})();

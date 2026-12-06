@@ -134,8 +134,11 @@ function checkNews(silent){
 function newsBox(){
   var unseen = NEWS.items.filter(function(x){ return !x.seen; });
   var box = h("div", { class: "card", id: "newsBox", style: "border-inline-start:5px solid #c9862b" });
-  box.innerHTML = '<div class="row" style="justify-content:space-between"><b>ما الجديد' + (unseen.length ? ' (' + arNum(unseen.length) + ')' : '') + '</b></div>';
-  var list = h("div"); box.appendChild(list);
+  var det = h("details"); if (PREF.get("newsOpen", false)) det.open = true;
+  det.innerHTML = '<summary style="cursor:pointer;font-weight:700;list-style:none">ما الجديد' + (unseen.length ? ' (' + arNum(unseen.length) + ')' : '') + ' <span style="font-weight:400">▾</span></summary>';
+  det.addEventListener("toggle", function(){ PREF.set("newsOpen", det.open); });
+  box.appendChild(det);
+  var list = h("div", { style: "margin-top:6px" }); det.appendChild(list);
   if (!unseen.length) list.appendChild(h("div", { class: "mut" }, "لا جديد منذ آخر زيارة."));
   var byC = {}; unseen.forEach(function(x){ (byC[x.course] = byC[x.course] || []).push(x); });
   Object.keys(byC).forEach(function(cn){
