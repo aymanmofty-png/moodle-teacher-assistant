@@ -341,6 +341,7 @@ function shareScormLink(x){
    ٦. شاشة الامتحانات الشهرية من تقرير الموقع
    ========================================================= */
 var EX_ST = { done: ["أتمّ", "#1d6b3a", "#e8f5ec"], started: ["بدأ ولم يُتمّ", "#9a5b00", "#fff4dc"], none: ["لم يحاول", "#b3261e", "#fde8e6"] };
+var EX_LOADING = {};
 function examReportUrl(cid){
   return MD.page("/course/view.php?id=" + cid).then(function(r){
     var d = new DOMParser().parseFromString(r.text, "text/html");
@@ -448,7 +449,13 @@ function drawExamHome(cid, opts, loading){
   var out = h("div", { id: "exOut" }); m.appendChild(out);
   fillExamOpts(cid, opts);
   var last = PREF.get("exLastV_" + cid, "");
-  if (last){ BIG.get("cv_exr_" + cid + "_" + last).then(function(c){ if (c && c.data && CUR.s === "mexams") drawExamRes(cid, last, c.data, c.t); }); }
+  if (last){
+    if (EX_LOADING[cid + "_" + last]){
+      out.innerHTML = '<div class="card mut">يُنشئ التقرير ويقرأ تفاصيل الطلبة…</div>';
+      var tk = CUR;
+      (function wait(){ if (CUR !== tk || CUR.s !== "mexams") return; if (!EX_LOADING[cid + "_" + last]){ BIG.get("cv_exr_" + cid + "_" + last).then(function(c){ if (c && c.data && CUR === tk) drawExamRes(cid, last, c.data, c.t); }); return; } setTimeout(wait, 1200); })();
+    } else BIG.get("cv_exr_" + cid + "_" + last).then(function(c){ if (c && c.data && CUR.s === "mexams") drawExamRes(cid, last, c.data, c.t); });
+  }
 }
 function fillExamOpts(cid, opts){
   var sel = document.getElementById("exSel"); if (!sel || !opts || !opts.length) return;
@@ -463,13 +470,19 @@ function loadExam(cid, v, label, force){
   if (!force){ BIG.get("cv_exr_" + cid + "_" + v).then(function(c){ if (c && c.data){ drawExamRes(cid, v, c.data, c.t); } else fetchExam(); }).catch(fetchExam); }
   else fetchExam();
   function fetchExam(){
-    out.innerHTML = '<div class="card mut">يُنشئ التقرير ويقرأ تفاصيل الطلبة…</div>';
-    var token = CUR;
+    var o2 = $("exOut"); if (o2) o2.innerHTML = '<div class="card mut">يُنشئ التقرير ويقرأ تفاصيل الطلبة… تقدر تنتقل لشاشة أخرى أو تطبيق آخر، وسيكمل ويصلك تنبيه عند الجهوز.</div>';
+    var token = CUR, key = cid + "_" + v;
+    EX_LOADING[key] = true;
+    /* خدمة التقدّم تُبقي القراءة حيّة حتى والتطبيق في الخلفية (وأنت على تطبيق آخر) */
+    try { if (window.MTA && MTA.progress) MTA.progress("تقرير الامتحان", "يقرأ تفاصيل «" + label + "»…", 0); } catch(e){}
     examRunReport(cid, v).then(function(rows){
-      if (CUR !== token) return;
+      /* يُحفظ دائماً حتى لو انتقلت لمكان آخر، ويظهر فوراً عند العودة */
       BIG.set("cv_exr_" + cid + "_" + v, { t: Date.now(), data: { label: label, rows: rows } });
-      drawExamRes(cid, v, { label: label, rows: rows }, Date.now());
-    }, function(e){ if (CUR === token) out.innerHTML = '<div class="alert">' + esc(e.message) + ' — جرّب «صفحة الموقع».</div>'; });
+      delete EX_LOADING[key];
+      try { if (window.MTA && MTA.progressDone) MTA.progressDone("تقرير «" + label + "» جاهز ✓"); } catch(e){}
+      if (CUR === token && CUR.s === "mexams"){ drawExamRes(cid, v, { label: label, rows: rows }, Date.now()); }
+      else toast("✓ تقرير «" + label + "» جاهز الآن", 5000);
+    }, function(e){ delete EX_LOADING[key]; try { if (window.MTA && MTA.progressDone) MTA.progressDone("تعذّر إنشاء تقرير «" + label + "»"); } catch(_){} var oo = $("exOut"); if (CUR === token && oo && CUR.s === "mexams") oo.innerHTML = '<div class="alert">' + esc(e.message) + ' — جرّب «صفحة الموقع».</div>'; else toast("تعذّر إنشاء تقرير «" + label + "»", 4000); });
   }
 }
 function drawExamRes(cid, v, data, t){
