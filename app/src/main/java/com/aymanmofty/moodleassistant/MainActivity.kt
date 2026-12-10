@@ -406,6 +406,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun shareManyFiles(names: List<String>, mime: String, datas: List<ByteArray>, title: String) {
+        try {
+            val dir = File(cacheDir, "shared"); dir.mkdirs()
+            dir.listFiles()?.forEach { it.delete() }
+            val uris = ArrayList<android.net.Uri>()
+            val used = HashSet<String>()
+            for (i in datas.indices) {
+                var nm = if (i < names.size) safeName(names[i]) else "file_$i.png"
+                while (!used.add(nm)) nm = "_$nm"
+                val f = File(dir, nm); f.writeBytes(datas[i])
+                uris.add(FileProvider.getUriForFile(this, "$packageName.files", f))
+            }
+            val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = mime
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runOnUiThread { startActivity(Intent.createChooser(send, "مشاركة الملفات")) }
+        } catch (e: Exception) {
+            toast("تعذّرت المشاركة: ${e.message}")
+        }
+    }
+
     /* ===== الاتصال بالموديل (بلا قيود CORS، مع حفظ الجلسة) ===== */
     private fun doHttp(spec: JSONObject): JSONObject {
         var url = URL(spec.getString("url"))
@@ -537,6 +561,21 @@ class MainActivity : AppCompatActivity() {
         fun shareFile(name: String, mime: String, b64: String, title: String) {
             val bytes = Base64.decode(b64, Base64.DEFAULT)
             this@MainActivity.shareFile(safeName(name), mime.ifEmpty { "application/octet-stream" }, bytes, title)
+        }
+
+        @JavascriptInterface
+        fun shareFiles(namesJson: String, mime: String, b64Json: String, title: String) {
+            try {
+                val na = org.json.JSONArray(namesJson)
+                val ba = org.json.JSONArray(b64Json)
+                val names = ArrayList<String>(); val datas = ArrayList<ByteArray>()
+                for (i in 0 until ba.length()) {
+                    names.add(if (i < na.length()) na.getString(i) else "file_$i.png")
+                    datas.add(Base64.decode(ba.getString(i), Base64.DEFAULT))
+                }
+                if (datas.isEmpty()) return
+                this@MainActivity.shareManyFiles(names, mime.ifEmpty { "image/png" }, datas, title)
+            } catch (e: Exception) { toast("تعذّرت المشاركة: ${e.message}") }
         }
 
         @JavascriptInterface

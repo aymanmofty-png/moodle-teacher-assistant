@@ -67,10 +67,10 @@ function printPdf(html, title){
   if (window.MTA && MTA.printHtml){ MTA.printHtml(html, title || "تقرير"); toast("اختر «حفظ بتنسيق PDF» من نافذة الطباعة", 3500); return; }
   var w = window.open("", "_blank"); if (w){ w.document.write(html); w.document.close(); w.print(); }
 }
-function htmlImage(html, fname, title){
+function htmlImage(html, fname, title, width){
   if (window.MTA && MTA.htmlToImage){
     busy(true, "جارٍ تجهيز الصورة…");
-    NET.call("htmlToImage", [html, 1080]).then(function(r){
+    NET.call("htmlToImage", [html, width || 1080]).then(function(r){
       busy(false); if (!r || !r.b64){ alert("تعذّر إنشاء الصورة"); return; }
       fileDialog(b64Blob(r.b64, "image/png"), fname, title || "الصورة جاهزة", "data:image/png;base64," + r.b64);
     });

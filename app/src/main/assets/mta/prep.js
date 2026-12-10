@@ -24,6 +24,91 @@
   var CONTACTED = DB.get("examContacted", {});
   function saveContacted(){ try { DB.set("examContacted", CONTACTED); } catch(e){} }
 
+  /* =========================================================================
+     MTAX — أدوات مشتركة (محرّك الدفعات + قالب الشهادات) تستخدمها prep و admin
+     ========================================================================= */
+  window.MTAX = window.MTAX || {};
+  MTAX.VIEWPORT = '<meta name="viewport" content="width=device-width,initial-scale=1">';
+  MTAX.renderImg = function(html, width){ return NET.call("htmlToImage", [html, width || 1200]).then(function(r){ return r && r.b64 ? r.b64 : null; }); };
+  /* نافذة اختيار حجم الدفعة */
+  MTAX.batchSizeDialog = function(cb){
+    var cur = +PREF.get("batchSize", 10);
+    var body = h("div", null, '<p class="mut">عدد الصور في كل دفعة (كلما قلّ قلّ احتمال التعليق):</p>');
+    var row = h("div", { class: "row", style: "flex-wrap:wrap" });
+    [5, 10, 20, 50].forEach(function(n){ var b = h("button", { class: "chip" + (cur === n ? " on" : "") }, arNum(n)); b.onclick = function(){ cur = n; [].forEach.call(row.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); man.value = ""; }; row.appendChild(b); });
+    var allB = h("button", { class: "chip" }, "الكل"); allB.onclick = function(){ cur = 99999; [].forEach.call(row.children, function(x){ x.classList.remove("on"); }); allB.classList.add("on"); man.value = ""; }; row.appendChild(allB);
+    body.appendChild(row);
+    var man = h("input", { type: "number", min: "1", placeholder: "أو عدد مخصّص", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px" });
+    body.appendChild(man);
+    modal("حجم الدفعة", body, [{ t: "متابعة", pri: true, fn: function(){ var v = man.value ? Math.max(1, +man.value) : cur; PREF.set("batchSize", Math.min(v, 99999)); cb(v); } }, { t: "إلغاء" }]);
+  };
+  /* محرّك إنشاء الصور بالدفعات: تراكمية (لا تُمسح)، مشاركة/حفظ لكل صورة + الكل */
+  MTAX.batch = function(opt){
+    if (!(window.MTA && MTA.htmlToImage)){ toast("إنشاء الصور يعمل داخل التطبيق على الهاتف"); return; }
+    var list = opt.list, BATCH = opt.batch || 10, width = opt.width || 1200, i = 0, stop = false, all = [];
+    var prog = h("div", { class: "mut", style: "margin-bottom:8px;font-weight:700" });
+    var cont = h("div", { style: "max-height:48vh;overflow:auto" });
+    var body = h("div", null); body.appendChild(prog); body.appendChild(cont);
+    var nextBtn = h("button", { class: "btn pri" }, "الدفعة التالية");
+    var shareAllBtn = h("button", { class: "btn" }, "مشاركة الكل");
+    var saveAllBtn = h("button", { class: "btn" }, "حفظ الكل");
+    var tools = h("div", { class: "tools", style: "margin-top:8px" }); tools.appendChild(nextBtn); tools.appendChild(shareAllBtn); tools.appendChild(saveAllBtn); body.appendChild(tools);
+    nextBtn.style.display = "none"; shareAllBtn.style.display = "none"; saveAllBtn.style.display = "none";
+    modal(opt.title || "إنشاء الصور", body, [{ t: "إغلاق", fn: function(){ stop = true; } }]);
+    function renderOne(item){
+      var html = opt.htmlOf(item), fn = opt.nameOf(item), ttl = opt.shareTitleOf ? opt.shareTitleOf(item) : fn;
+      return MTAX.renderImg(html, width).then(function(b64){
+        var card = h("div", { style: "border:1px solid #eee;border-radius:12px;padding:8px;margin:6px 0;text-align:center" });
+        if (b64){
+          all.push({ fn: fn, b64: b64, title: ttl });
+          card.appendChild(h("img", { src: "data:image/png;base64," + b64, style: "max-width:100%;border-radius:8px" }));
+          var t = h("div", { class: "tools" });
+          t.appendChild(btn("حفظ", "pri", function(){ if (MTA.saveFile) MTA.saveFile(fn, "image/png", b64); }));
+          t.appendChild(btn("مشاركة", "", function(){ if (MTA.shareFile) MTA.shareFile(fn, "image/png", b64, ttl); }));
+          card.appendChild(t);
+        } else card.appendChild(h("div", { class: "mut" }, "تعذّر إنشاء: " + esc(fn)));
+        cont.appendChild(card); cont.scrollTop = 1e6;
+      }, function(){ cont.appendChild(h("div", { class: "mut" }, "تعذّر إنشاء: " + esc(fn))); });
+    }
+    function runBatch(){
+      nextBtn.style.display = "none";
+      var end = Math.min(i + BATCH, list.length);
+      (function step(){
+        if (stop || i >= end){
+          if (all.length){ if (MTA.shareFiles) shareAllBtn.style.display = ""; if (MTA.saveFile) saveAllBtn.style.display = ""; }
+          if (i < list.length && !stop){ nextBtn.textContent = "الدفعة التالية (" + arNum(Math.min(BATCH, list.length - i)) + ")"; nextBtn.style.display = ""; prog.textContent = "أُنجز " + arNum(i) + " من " + arNum(list.length); }
+          else prog.textContent = stop ? "تمّ الإيقاف عند " + arNum(i) : "اكتمل: " + arNum(all.length) + " صورة";
+          return;
+        }
+        prog.textContent = "جارٍ الإنشاء " + arNum(i + 1) + " من " + arNum(list.length) + "…";
+        renderOne(list[i++]).then(step, step);
+      })();
+    }
+    nextBtn.onclick = runBatch;
+    saveAllBtn.onclick = function(){ all.forEach(function(x){ MTA.saveFile(x.fn, "image/png", x.b64); }); toast("حُفظت " + arNum(all.length) + " صورة في التنزيلات"); };
+    shareAllBtn.onclick = function(){ if (MTA.shareFiles) MTA.shareFiles(JSON.stringify(all.map(function(x){ return x.fn; })), "image/png", JSON.stringify(all.map(function(x){ return x.b64; })), opt.title || "مشاركة"); };
+    runBatch();
+  };
+  /* قالب شهادة احترافي موحّد */
+  MTAX.certHtml = function(o){
+    var S2 = o.S2;
+    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '</head><body style="margin:0">' +
+      '<div dir="rtl" style="font-family:Tahoma,Arial;background:' + S2.soft + ';padding:30px;box-sizing:border-box;width:100%">' +
+      '<div style="position:relative;background:#fff;border:3px solid ' + S2.pri + ';border-radius:22px;padding:34px 26px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.08)">' +
+      '<div style="position:absolute;top:10px;left:10px;right:10px;bottom:10px;border:1px solid rgba(0,0,0,.08);border-radius:16px"></div>' +
+      '<div style="position:relative">' +
+      '<div style="font-size:50px;line-height:1">' + (o.badge || '🏅') + '</div>' +
+      '<div style="font-size:15px;letter-spacing:2px;color:' + S2.acc + ';font-weight:700;margin-top:6px">' + esc(o.heading || 'شهادة تقدير') + '</div>' +
+      '<div style="width:70px;height:3px;background:' + S2.pri + ';margin:12px auto;border-radius:2px"></div>' +
+      (o.sub ? '<div style="font-size:15px;color:' + S2.ink + '">' + esc(o.sub) + '</div>' : '') +
+      '<div style="font-size:32px;font-weight:900;color:' + S2.pri + ';margin:10px 0">' + esc(o.name) + '</div>' +
+      (o.body ? '<div style="font-size:17px;color:' + S2.ink + ';line-height:1.9;max-width:600px;margin:0 auto">' + o.body + '</div>' : '') +
+      '<div style="margin-top:28px;display:flex;justify-content:space-between;align-items:flex-end;font-size:14px;color:' + S2.ink + '">' +
+      '<div style="text-align:center;min-width:140px"><div style="font-weight:700">' + esc(o.sign || '') + '</div><div style="border-top:1px solid ' + S2.acc + ';margin-top:5px;padding-top:4px;color:' + S2.acc + '">' + esc(o.signRole || '') + '</div></div>' +
+      '<div style="color:' + S2.acc + '">' + esc(o.date || '') + '</div>' +
+      '</div></div></div></div></body></html>';
+  };
+
   /* ---------- قوالب الرسائل (قابلة للتعديل) ---------- */
   var DEF_TPL = {
     notattempt: "السلام عليكم، لم يؤدِّ ابنكم {الاسم} اختبار «{الاختبار}» بعد. نرجو تذكيره بأدائه قبل إغلاقه. شكراً لتعاونكم. إعداد {المعلم}",
@@ -382,14 +467,20 @@
     htmlImage(html, safeFile(opt.title) + ".png", "اللوحة جاهزة");
   }
 
-  /* ---------- شهادات تقدير فردية (دفعات من ٥، بلا تعليق) ---------- */
+  /* ---------- شهادات تقدير فردية (دفعات، جودة عالية) ---------- */
+  function studentCertHtml(ex, st, S2){
+    return MTAX.certHtml({
+      S2: S2, badge: "🏅", heading: "شهادة تميّز", sub: "تُمنح للطالب المتميّز",
+      name: st.name,
+      body: "لتميّزه في «" + esc(ex.title) + "»" + (st.pct != null ? " بنسبة " + arNum(Math.round(st.pct)) + "%" : "") + (ex.section ? "<br>" + esc(ex.section) : ""),
+      sign: teacherName(), signRole: "المعلّم", date: new Date().toLocaleDateString("ar")
+    });
+  }
   function certDialog(ex){
     var grp = "top";
-    var top = listOf(ex, grp);
     if (!listOf(ex, "done").length){ toast("لا يوجد من أكمل الاختبار"); return; }
     var theme = PREF.get("exBoardTheme", "ذهبي");
-    var body = h("div", null, '<p class="mut">شهادة مستقلة لكل طالب، تُنتَج على دفعات من ٥ دون تعليق.</p>');
-    /* الفئة */
+    var body = h("div", null, '<p class="mut">شهادة مستقلة لكل طالب، تُنتَج على دفعات دون تعليق.</p>');
     body.appendChild(h("p", { class: "mut", style: "margin:2px 0" }, "لمن؟"));
     var gr = h("div", { class: "row", style: "flex-wrap:wrap" });
     [["top","المتفوقون"],["done","كل المنجزين"]].forEach(function(k){ var b = h("button", { class: "chip" + (grp === k[0] ? " on" : "") }, k[1] + " (" + arNum(listOf(ex, k[0]).length) + ")"); b.onclick = function(){ grp = k[0]; [].forEach.call(gr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); refill(); }; gr.appendChild(b); });
@@ -398,105 +489,72 @@
     var cr = h("div", { class: "row", style: "flex-wrap:wrap" });
     Object.keys(ACHIEVE_THEMES).forEach(function(nm){ var p = ACHIEVE_THEMES[nm]; var b = h("button", { class: "chip" + (theme === nm ? " on" : ""), style: "border:2px solid " + p.pri + ";color:" + p.pri }, nm); b.onclick = function(){ theme = nm; [].forEach.call(cr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); }; cr.appendChild(b); });
     body.appendChild(cr);
-    var pickWrap = h("div", { style: "margin-top:10px;max-height:34vh;overflow:auto" });
+    var pickWrap = h("div", { style: "margin-top:10px;max-height:32vh;overflow:auto" });
     function refill(){ pickWrap.innerHTML = ""; listOf(ex, grp).forEach(function(st, i){ var l = h("label", { class: "check-row", style: "display:flex;gap:8px;align-items:center;margin:4px 0" }); var c = h("input", { type: "checkbox", value: i }); c.checked = true; l.appendChild(c); l.appendChild(h("span", null, esc(st.name) + (st.pct != null ? " — " + arNum(Math.round(st.pct)) + "%" : ""))); pickWrap.appendChild(l); }); }
     refill(); body.appendChild(pickWrap);
     modal("شهادات تقدير", body, [
-      { t: "ابدأ", pri: true, fn: function(){
+      { t: "متابعة", pri: true, fn: function(){
         var cur = listOf(ex, grp);
         var sel = [].slice.call(pickWrap.querySelectorAll("input:checked")).map(function(i){ return cur[+i.value]; });
         if (!sel.length){ toast("اختر طالباً"); return false; }
         PREF.set("exBoardTheme", theme);
-        certRun(ex, sel, ACHIEVE_THEMES[theme]);
+        var S2 = ACHIEVE_THEMES[theme];
+        MTAX.batchSizeDialog(function(bs){
+          MTAX.batch({ list: sel, batch: bs, width: 1200, title: "شهادات التقدير",
+            htmlOf: function(st){ return studentCertHtml(ex, st, S2); },
+            nameOf: function(st){ return "شهادة_" + safeFile(st.name) + ".png"; },
+            shareTitleOf: function(st){ return "شهادة " + st.name; } });
+        });
       } },
       { t: "إلغاء" }
     ]);
   }
-  function certHtml(ex, st, S2){
-    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"></head><body style="margin:0">' +
-      '<div dir="rtl" style="font-family:Tahoma,Arial;background:' + S2.soft + ';padding:26px;box-sizing:border-box;width:100%">' +
-      '<div style="border:4px double ' + S2.pri + ';border-radius:20px;padding:26px;text-align:center;background:#fff">' +
-      '<div style="font-size:44px">🏅</div>' +
-      '<div style="font-size:26px;color:' + S2.acc + ';font-weight:800">شهادة تميّز</div>' +
-      '<div style="font-size:15px;color:' + S2.ink + ';margin-top:14px">تُمنح للطالب المتميّز</div>' +
-      '<div style="font-size:30px;font-weight:900;color:' + S2.pri + ';margin:8px 0">' + esc(st.name) + '</div>' +
-      '<div style="font-size:17px;color:' + S2.ink + '">لتميّزه في «' + esc(ex.title) + '»' + (st.pct != null ? ' بنسبة ' + arNum(Math.round(st.pct)) + '%' : '') + '</div>' +
-      '<div style="margin-top:20px;font-size:15px;color:' + S2.acc + '">إعداد ' + esc(teacherName()) + '</div>' +
-      '</div></div></body></html>';
-  }
-  /* محرّك الدفعات: ٥ شهادات متتالية، كلٌّ تنتظر اكتمال سابقتها، ثم «الدفعة التالية» */
-  function certRun(ex, list, S2){
-    if (!(window.MTA && MTA.htmlToImage)){ toast("إنشاء الصور يعمل داخل التطبيق على الهاتف"); return; }
-    var i = 0, BATCH = 5, stop = false;
-    var prog = h("div", { class: "mut", style: "margin-bottom:8px;font-weight:700" });
-    var cont = h("div", { style: "max-height:46vh;overflow:auto" });
-    var body = h("div", null); body.appendChild(prog); body.appendChild(cont);
-    var nextBtn = h("button", { class: "btn pri" }, "الدفعة التالية");
-    var allBtn = h("button", { class: "btn" }, "حفظ هذه الدفعة تلقائياً");
-    var tools = h("div", { class: "tools", style: "margin-top:8px" }); tools.appendChild(nextBtn); tools.appendChild(allBtn); body.appendChild(tools);
-    nextBtn.style.display = "none"; allBtn.style.display = "none";
-    modal("شهادات التقدير — دفعات من " + arNum(BATCH), body, [{ t: "إغلاق", fn: function(){ stop = true; } }]);
-    var lastBatch = [];
-    function renderOne(st){
-      return NET.call("htmlToImage", [certHtml(ex, st, S2), 1080]).then(function(r){
-        var b64 = r && r.b64, fn = "شهادة_" + safeFile(st.name) + ".png";
-        var row = h("div", { style: "border:1px solid #eee;border-radius:12px;padding:8px;margin:6px 0;text-align:center" });
-        if (b64){
-          lastBatch.push({ fn: fn, b64: b64, name: st.name });
-          row.appendChild(h("img", { src: "data:image/png;base64," + b64, style: "max-width:100%;border-radius:8px" }));
-          row.appendChild(h("div", null, '<b>' + esc(st.name) + '</b>'));
-          var t = h("div", { class: "tools" });
-          t.appendChild(btn("حفظ", "pri", function(){ if (MTA.saveFile) MTA.saveFile(fn, "image/png", b64); }));
-          t.appendChild(btn("مشاركة", "", function(){ if (MTA.shareFile) MTA.shareFile(fn, "image/png", b64, "شهادة " + st.name); }));
-          row.appendChild(t);
-        } else row.appendChild(h("div", { class: "mut" }, "تعذّر إنشاء شهادة " + esc(st.name)));
-        cont.appendChild(row); cont.scrollTop = 1e6;
-      }, function(){ cont.appendChild(h("div", { class: "mut" }, "تعذّر إنشاء شهادة " + esc(st.name))); });
-    }
-    function runBatch(){
-      nextBtn.style.display = "none"; allBtn.style.display = "none"; cont.innerHTML = ""; lastBatch = [];
-      var end = Math.min(i + BATCH, list.length);
-      (function step(){
-        if (stop || i >= end){
-          if (lastBatch.length) allBtn.style.display = "";
-          if (i < list.length && !stop){ nextBtn.textContent = "الدفعة التالية (" + arNum(Math.min(BATCH, list.length - i)) + ")"; nextBtn.style.display = ""; prog.textContent = "أُنجز " + arNum(i) + " من " + arNum(list.length); }
-          else prog.textContent = stop ? "تمّ الإيقاف عند " + arNum(i) : "اكتمل: " + arNum(i) + " شهادة";
-          return;
-        }
-        prog.textContent = "جارٍ إنشاء " + arNum(i + 1) + " من " + arNum(list.length) + "…";
-        var st = list[i++]; renderOne(st).then(step, step);
-      })();
-    }
-    nextBtn.onclick = runBatch;
-    allBtn.onclick = function(){ if (!MTA.saveFile) { toast("الحفظ داخل التطبيق"); return; } lastBatch.forEach(function(x){ MTA.saveFile(x.fn, "image/png", x.b64); }); toast("حُفظت " + arNum(lastBatch.length) + " شهادة في التنزيلات"); allBtn.style.display = "none"; };
-    runBatch();
-  }
 
-  /* ---------- تقرير وليّ الأمر (مصوّر) ---------- */
-  function parentPick(ex){
-    var body = h("div", null, '<p class="mut">اختر طالباً لإنشاء بطاقة تقرير لوليّ أمره.</p>');
-    var sel = h("select", { style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px" });
-    ex.students.forEach(function(st, i){ sel.appendChild(h("option", { value: i }, st.name)); });
-    body.appendChild(sel);
-    var note = h("input", { placeholder: "ملاحظة اختيارية للتقرير", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px" });
-    body.appendChild(note);
-    modal("تقرير وليّ الأمر", body, [{ t: "أنشئ", pri: true, fn: function(){ renderParent(ex, ex.students[+sel.value], note.value.trim()); } }, { t: "إلغاء" }]);
+  /* ---------- تقرير وليّ الأمر (مصوّر، جودة عالية) + جماعي ---------- */
+  function parentHtml(ex, st, note, S2){
+    var stateLbl = { done: "أتمّ الاختبار", inprogress: "بدأ ولم يُكمل", notattempt: "لم يؤدِّ الاختبار بعد" }[st.state] || "";
+    var rows = 'الطالب: <b>' + esc(st.name) + '</b><br>الحالة: <b>' + esc(stateLbl) + '</b>' +
+      (st.state === "done" && st.scoreStr ? '<br>الدرجة: <b>' + esc(st.scoreStr) + '</b>' + (st.pct != null ? ' (' + arNum(Math.round(st.pct)) + '%)' : '') : '') +
+      (note ? '<br>ملاحظة: ' + esc(note) : '');
+    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '</head><body style="margin:0">' +
+      '<div dir="rtl" style="font-family:Tahoma,Arial;background:' + S2.soft + ';padding:24px;box-sizing:border-box;width:100%">' +
+      '<div style="background:#fff;border:2px solid ' + S2.soft + ';border-radius:18px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.07)">' +
+      '<div style="background:' + S2.pri + ';color:#fff;padding:18px;text-align:center"><div style="font-size:22px;font-weight:800">تقرير وليّ الأمر</div><div style="font-size:15px;opacity:.92;margin-top:4px">' + esc(ex.title) + (ex.section ? ' — ' + esc(ex.section) : '') + '</div></div>' +
+      '<div style="padding:20px;color:' + S2.ink + ';font-size:19px;line-height:2.1">' + rows + '</div>' +
+      '<div style="background:' + S2.ink + ';color:#fff;padding:12px;text-align:center;font-size:14px">إعداد ' + esc(teacherName()) + ' • ' + esc(new Date().toLocaleDateString("ar")) + '</div>' +
+      '</div></div></body></html>';
   }
   function renderParent(ex, st, note){
     var S2 = ACHIEVE_THEMES[PREF.get("exBoardTheme", "أزرق")] || ACHIEVE_THEMES["أزرق"];
-    var stateLbl = { done: "أتمّ الاختبار", inprogress: "بدأ ولم يُكمل", notattempt: "لم يؤدِّ الاختبار بعد" }[st.state];
-    var html = '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"></head><body style="margin:0">' +
-      '<div dir="rtl" style="font-family:Tahoma,Arial;background:' + S2.soft + ';padding:22px;box-sizing:border-box;width:100%">' +
-      '<div style="background:' + S2.pri + ';color:#fff;border-radius:16px;padding:16px;text-align:center"><div style="font-size:20px;font-weight:800">تقرير وليّ الأمر</div><div style="font-size:15px;opacity:.9;margin-top:4px">' + esc(ex.title) + (ex.section ? ' — ' + esc(ex.section) : '') + '</div></div>' +
-      '<div style="background:#fff;border-radius:14px;padding:16px;margin-top:14px;color:' + S2.ink + ';font-size:18px;line-height:2">' +
-      'الطالب: <b>' + esc(st.name) + '</b><br>' +
-      'الحالة: <b>' + esc(stateLbl) + '</b>' +
-      (st.state === "done" && st.scoreStr ? '<br>الدرجة: <b>' + esc(st.scoreStr) + '</b>' + (st.pct != null ? ' (' + arNum(Math.round(st.pct)) + '%)' : '') : '') +
-      (note ? '<br>ملاحظة: ' + esc(note) : '') +
-      '</div>' +
-      '<div style="background:' + S2.ink + ';color:#fff;border-radius:12px;padding:10px;text-align:center;font-size:14px;margin-top:14px">إعداد ' + esc(teacherName()) + '</div>' +
-      '</div></body></html>';
-    htmlImage(html, "تقرير_" + safeFile(st.name) + ".png", "تقرير " + st.name);
+    htmlImage(parentHtml(ex, st, note, S2), "تقرير_" + safeFile(st.name) + ".png", "تقرير " + st.name);
+  }
+  function parentPick(ex){
+    var body = h("div", null, '<p class="mut">تقرير مصوّر لوليّ الأمر — طالب واحد أو مجموعة بدفعات.</p>');
+    body.appendChild(h("p", { class: "mut", style: "margin:4px 0 2px" }, "طالب واحد:"));
+    var sel = h("select", { style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px" });
+    ex.students.forEach(function(st, i){ sel.appendChild(h("option", { value: i }, st.name)); });
+    body.appendChild(sel);
+    var note = h("input", { placeholder: "ملاحظة اختيارية", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px" });
+    body.appendChild(note);
+    body.appendChild(h("p", { class: "mut", style: "margin:10px 0 2px" }, "أو تقارير جماعية لفئة:"));
+    var grp = "all";
+    var gr = h("div", { class: "row", style: "flex-wrap:wrap" });
+    [["all","الكل"],["done","المنجزون"],["notattempt","لم يحاول"],["inprogress","لم يُكمل"]].forEach(function(k){ var b = h("button", { class: "chip" + (grp === k[0] ? " on" : "") }, k[1] + " (" + arNum(listOf(ex, k[0]).length) + ")"); b.onclick = function(){ grp = k[0]; [].forEach.call(gr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); }; gr.appendChild(b); });
+    body.appendChild(gr);
+    modal("تقرير وليّ الأمر", body, [
+      { t: "طالب واحد", pri: true, fn: function(){ renderParent(ex, ex.students[+sel.value], note.value.trim()); } },
+      { t: "جماعي (دفعات)", fn: function(){
+        var list = listOf(ex, grp); if (!list.length){ toast("الفئة فارغة"); return false; }
+        var S2 = ACHIEVE_THEMES[PREF.get("exBoardTheme", "أزرق")] || ACHIEVE_THEMES["أزرق"];
+        MTAX.batchSizeDialog(function(bs){
+          MTAX.batch({ list: list, batch: bs, width: 1100, title: "تقارير أولياء الأمور",
+            htmlOf: function(st){ return parentHtml(ex, st, "", S2); },
+            nameOf: function(st){ return "تقرير_" + safeFile(st.name) + ".png"; },
+            shareTitleOf: function(st){ return "تقرير " + st.name; } });
+        });
+      } },
+      { t: "إلغاء" }
+    ]);
   }
 
   /* =========================================================================
@@ -520,7 +578,7 @@
     body.appendChild(h("p", { class: "mut", style: "margin:4px 0 2px;font-size:12.5px" }, "قالب الرسالة ({الاسم} {الاختبار} {النسبة} {الدرجة} {الشعبة} {المعلم}):"));
     body.appendChild(ta);
     body.appendChild(h("p", { class: "mut", style: "font-size:12.5px;margin-top:6px" }, arNum(list.length) + " طالباً — يُجلب رقم كل واحد من كشوفاتك."));
-    function go2(kind){ PREF.set("exTpl_" + tplKind, ta.value); startSend(buildSel2(ex, list, ta.value), function(s){ return s._text; }, kind); }
+    function go2(kind){ PREF.set("exTpl_" + tplKind, ta.value); preSendCheck(list, function(ovr){ startSend(buildSel2(ex, list, ta.value, ovr), function(s){ return s._text; }, kind); }); }
     modal("إرسال جماعي: " + (GROUP_LABEL[groupKey] || ""), body, [
       { t: "واتساب (تسلسلي)", pri: true, fn: function(){ go2("wa"); } },
       { t: "رسالة SMS", fn: function(){ go2("sms"); } },
@@ -528,7 +586,27 @@
       { t: "إلغاء" }
     ]);
   }
-  function buildSel2(ex, list, t){ return list.map(function(st){ return { name: st.name, phone: phonesFor(st), id: st.sid, _text: fillTpl(t, ex, st) }; }); }
+  /* تقرير ما قبل الإرسال: من بلا رقم مطابق — قابل للتخطّي ولتعديل الأرقام */
+  function preSendCheck(list, cb){
+    var missing = list.filter(function(st){ return !phonesFor(st); });
+    if (!missing.length){ cb({}); return; }
+    var ovr = {};
+    var body = h("div", null, '<p class="mut">' + arNum(missing.length) + ' طالباً بلا رقم مطابق في كشوفاتك. أدخل أرقامهم (اختياري)، أو تخطَّ وأرسِل للبقية.</p>');
+    var wrap = h("div", { style: "max-height:40vh;overflow:auto" });
+    missing.forEach(function(st){
+      var row = h("div", { class: "list-item" });
+      row.appendChild(h("div", { class: "grow" }, '<b>' + esc(st.name) + '</b>'));
+      var inp = h("input", { type: "tel", placeholder: "رقم الجوال", style: "width:140px;border:1px solid var(--line);border-radius:8px;padding:6px" });
+      inp.oninput = function(){ var v = digits(inp.value); if (v) ovr[st.name] = v; else delete ovr[st.name]; };
+      row.appendChild(inp); wrap.appendChild(row);
+    });
+    body.appendChild(wrap);
+    modal("قبل الإرسال", body, [
+      { t: "تخطٍّ وأرسل", pri: true, fn: function(){ cb(ovr); } },
+      { t: "إلغاء" }
+    ]);
+  }
+  function buildSel2(ex, list, t, ovr){ ovr = ovr || {}; return list.map(function(st){ return { name: st.name, phone: ovr[st.name] || phonesFor(st), id: st.sid, _text: fillTpl(t, ex, st) }; }); }
   function msgOneDialog(ex, groupKey, st){
     var tplKind = kindTplFor(groupKey);
     var ta = h("textarea", { rows: 5, style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;font-family:inherit" }, fillTpl(tplText(tplKind), ex, st));
