@@ -512,6 +512,8 @@ class MainActivity : AppCompatActivity() {
         w.settings.useWideViewPort = true
         w.settings.loadWithOverviewMode = true
         w.setBackgroundColor(Color.WHITE)
+        /* الطبقة البرمجية: تصيير حادّ للصور الطويلة (يتفادى تدهور الطبقة المسرَّعة) */
+        try { w.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null) } catch (_: Exception) {}
         root.addView(w, 0, FrameLayout.LayoutParams(widthPx, 50))
         var done = false
         fun fail(msg: String) { try { root.removeView(w); w.destroy() } catch (_: Exception) {}; cb(id, JSONObject().put("error", msg).toString()) }

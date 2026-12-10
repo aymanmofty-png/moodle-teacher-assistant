@@ -622,6 +622,8 @@
   /* =========================================================================
      قائمة اتصال بأولوية + «تم التواصل»
      ========================================================================= */
+  var OUTCOMES = ["وعد بالحل", "لم يرد", "مسافر", "متوفّى", "مسجّل بمرحلة أخرى", "الرقم خاطئ"];
+  function outcomeText(v){ if (!v) return ""; if (typeof v === "object") return v.outcome || "تمّ"; return "تمّ"; }
   SCREENS.excall = function(id){
     var ex = examById(id); if (!ex){ go("prep"); return; }
     $("ttl").textContent = "قائمة الاتصال";
@@ -629,29 +631,46 @@
     CONTACTED[ex.id] = CONTACTED[ex.id] || {};
     var done = CONTACTED[ex.id];
     var g = groupsOf(ex);
-    var order = g.notattempt.concat(g.inprogress).concat(g.support);
-    var info = h("div", { class: "card" }, '<h2>بالأولوية</h2><p class="mut">الأهم أولاً: لم يحاول، ثم لم يُكمل، ثم بحاجة دعم. علّم «تم» بعد كل تواصل.</p>');
+    /* الأولوية: حاول ولم يُكمل أولاً، ثم لم يحاول فقط (بلا ضعاف) */
+    var order = g.inprogress.concat(g.notattempt);
+    var info = h("div", { class: "card" }, '<h2>بالأولوية</h2><p class="mut">الأهم أولاً: من حاول ولم يُكمل، ثم من لم يحاول. سجّل نتيجة كل تواصل.</p>');
     m.appendChild(info);
     if (!order.length){ m.appendChild(h("div", { class: "card" }, '<p class="mut">لا أحد يحتاج متابعة. أحسنت!</p>')); return; }
     var card = h("div", { class: "card" });
     function key(st){ return (st.sid || st.name); }
+    function kindOf(st){ return st.state === "inprogress" ? "inprogress" : "notattempt"; }
     function row(st){
-      var k = key(st), ph = phonesFor(st);
-      var it = h("div", { class: "list-item", style: done[k] ? "opacity:.5" : "" });
-      var tag = st.state === "notattempt" ? "لم يحاول" : (st.state === "inprogress" ? "لم يُكمل" : "دعم");
-      it.appendChild(h("div", { class: "grow" }, '<b>' + esc(st.name) + '</b><span class="mut">' + esc(tag) + ' • ' + (ph ? '<span dir="ltr">' + esc(ph) + '</span>' : 'بلا رقم') + '</span>'));
+      var k = key(st), ph = phonesFor(st), oc = outcomeText(done[k]);
+      var it = h("div", { class: "list-item", style: done[k] ? "opacity:.6" : "" });
+      var tag = st.state === "inprogress" ? "لم يُكمل" : "لم يحاول";
+      it.appendChild(h("div", { class: "grow" }, '<b>' + esc(st.name) + '</b><span class="mut">' + esc(tag) + ' • ' + (ph ? '<span dir="ltr">' + esc(ph) + '</span>' : 'بلا رقم') + (oc ? ' • <b style="color:#1d6b3a">' + esc(oc) + '</b>' : '') + '</span>'));
+      var msg = function(){ return fillTpl(tplText(kindOf(st)), ex, st); };
+      var first = ph ? (splitPhones(ph)[0] || ph) : "";
       if (ph){
-        var call = h("button", { class: "btn sm pri" }, "اتصال"); call.onclick = function(){ var u = "tel:" + localPhone(splitPhones(ph)[0] || ph); if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); };
-        var wa = h("button", { class: "btn sm" }, "واتساب"); wa.onclick = function(){ var t = fillTpl(tplText(kindTplFor(st.state === "notattempt" ? "notattempt" : st.state === "inprogress" ? "inprogress" : "support")), ex, st); var u = "https://wa.me/" + waNum(splitPhones(ph)[0] || ph) + "?text=" + encodeURIComponent(t); if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); };
-        it.appendChild(call); it.appendChild(wa);
+        var call = h("button", { class: "btn sm pri" }, "اتصال"); call.onclick = function(){ openU("tel:" + localPhone(first)); };
+        var wa = h("button", { class: "btn sm" }, "واتساب"); wa.onclick = function(){ openU("https://wa.me/" + waNum(first) + "?text=" + encodeURIComponent(msg())); };
+        var sms = h("button", { class: "btn sm" }, "SMS"); sms.onclick = function(){ openU("sms:" + localPhone(first) + "?body=" + encodeURIComponent(msg())); };
+        it.appendChild(call); it.appendChild(wa); it.appendChild(sms);
       }
-      var mk = h("button", { class: "btn sm" + (done[k] ? " pri" : "") }, done[k] ? "✓ تم" : "تم"); mk.onclick = function(){ if (done[k]) delete done[k]; else done[k] = Date.now(); saveContacted(); SCREENS.excall(id); };
+      var mk = h("button", { class: "btn sm" + (done[k] ? " pri" : "") }, done[k] ? "✎ النتيجة" : "النتيجة"); mk.onclick = function(){ outcomeMenu(st.name, function(val){ if (val === null) delete done[k]; else done[k] = { outcome: val, at: Date.now() }; saveContacted(); SCREENS.excall(id); }); };
       it.appendChild(mk); card.appendChild(it);
     }
     order.forEach(row); m.appendChild(card);
-    var dn = Object.keys(done).length;
+    var dn = 0; order.forEach(function(st){ if (done[key(st)]) dn++; });
     info.appendChild(h("p", { class: "mut", style: "margin-top:8px" }, "تمّ التواصل مع " + arNum(dn) + " من " + arNum(order.length)));
   };
+  function openU(u){ if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); }
+  function outcomeMenu(name, cb){
+    var body = h("div", null, '<p class="mut">نتيجة التواصل مع ' + esc(name) + ':</p>');
+    OUTCOMES.forEach(function(o){ body.appendChild(btn(o, "wide", function(){ box.remove(); cb(o); })); });
+    var custom = h("input", { placeholder: "أو اكتب نتيجة بيدك", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px" });
+    body.appendChild(custom);
+    var box = modal("نتيجة التواصل", body, [
+      { t: "حفظ المكتوب", pri: true, fn: function(){ if (!custom.value.trim()){ toast("اكتب نتيجة أو اختر"); return false; } cb(custom.value.trim()); } },
+      { t: "مسح النتيجة", fn: function(){ cb(null); } },
+      { t: "إلغاء" }
+    ]);
+  }
 
   /* =========================================================================
      تذكير متابعة (منبّه على الهاتف)

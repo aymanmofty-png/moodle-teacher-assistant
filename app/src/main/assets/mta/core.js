@@ -195,7 +195,39 @@ function makeXlsx(title, cols, rows, rowColor){
   };
   var z = makeZip(files); return new Blob([z], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
-var ROWBG = { green: "#d8f3df", red: "#fbd9d9", yellow: "#fff2c7", gray: "#e7e6ee", blue: "#ddebf7" };
+/* مصنّف متعدّد الأوراق مع لوحة ألوان موسّعة (مستويات + تناوب الشعب) */
+var XLSX_COLORS = [["green","FFD8F3DF"],["red","FFFBD9D9"],["yellow","FFFFF2C7"],["gray","FFE7E6EE"],["blue","FFDDEBF7"],["lv90","FFBFE6C2"],["lv80","FFDCEFC9"],["lv70","FFFFF2C0"],["lv60","FFFFE1BF"],["lv50","FFFFCFAE"],["lv30","FFF7CCCC"],["lv0","FFF0B0B0"],["secA","FFEDEBFF"],["secB","FFEAF4FF"]];
+function makeXlsxMulti(sheets){
+  var STYLE = {}; XLSX_COLORS.forEach(function(c, i){ STYLE[c[0]] = 2 + i; });
+  function cell(r, c, v, st){ var ref = String.fromCharCode(65 + (c % 26)); if (c >= 26) ref = String.fromCharCode(64 + Math.floor(c/26)) + ref;
+    return '<c r="' + ref + r + '" t="inlineStr" s="' + st + '"><is><t xml:space="preserve">' + xmlEsc(v == null ? "" : String(v)) + '</t></is></c>'; }
+  function sheetXml(sh){ var cols = sh.cols, rows = sh.rows, rc = sh.rowColor;
+    var sd = '<row r="1">' + cols.map(function(c, i){ return cell(1, i, c, 1); }).join("") + '</row>';
+    rows.forEach(function(r, i){ var key = rc ? rc(r) : ""; var st = STYLE[key] || 0; sd += '<row r="' + (i+2) + '">' + cols.map(function(c, j){ return cell(i+2, j, r[c], st); }).join("") + '</row>'; });
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><cols><col min="1" max="' + Math.max(1, cols.length) + '" width="20" customWidth="1"/></cols><sheetData>' + sd + '</sheetData></worksheet>';
+  }
+  var used = {}; function nm(n, i){ n = String(n == null ? ("ورقة" + (i+1)) : n).replace(/[\\\/?*\[\]:]/g, " ").trim().slice(0, 28) || ("ورقة" + (i+1)); var base = n, k = 1; while (used[n]){ n = base.slice(0, 24) + " " + (++k); } used[n] = 1; return n; }
+  var N = sheets.length;
+  var fills = ["none", "gray125"].map(function(p){ return '<fill><patternFill patternType="' + p + '"/></fill>'; }).join("") +
+    ["FF3F3D9E"].concat(XLSX_COLORS.map(function(c){ return c[1]; })).map(function(c){ return '<fill><patternFill patternType="solid"><fgColor rgb="' + c + '"/><bgColor indexed="64"/></patternFill></fill>'; }).join("");
+  var xfs = '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>' +
+    XLSX_COLORS.map(function(c, i){ return '<xf numFmtId="0" fontId="0" fillId="' + (3 + i) + '" borderId="1" applyFill="1" applyBorder="1"/>'; }).join("");
+  var ctOv = sheets.map(function(s, i){ return '<Override PartName="/xl/worksheets/sheet' + (i+1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join("");
+  var sheetTags = sheets.map(function(s, i){ return '<sheet name="' + xmlEsc(nm(s.name, i)) + '" sheetId="' + (i+1) + '" r:id="rId' + (i+1) + '"/>'; }).join("");
+  var rels = sheets.map(function(s, i){ return '<Relationship Id="rId' + (i+1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i+1) + '.xml"/>'; }).join("") +
+    '<Relationship Id="rId' + (N+1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>';
+  var files = {
+    "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' + ctOv + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+    "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    "xl/workbook.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheetTags + '</sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels + '</Relationships>',
+    "xl/styles.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="12"/><name val="Arial"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="' + (3 + XLSX_COLORS.length) + '">' + fills + '</fills><borders count="2"><border/><border><left style="thin"><color rgb="FFD9D6EE"/></left><right style="thin"><color rgb="FFD9D6EE"/></right><top style="thin"><color rgb="FFD9D6EE"/></top><bottom style="thin"><color rgb="FFD9D6EE"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="' + (2 + XLSX_COLORS.length) + '">' + xfs + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
+  };
+  sheets.forEach(function(s, i){ files["xl/worksheets/sheet" + (i+1) + ".xml"] = sheetXml(s); });
+  var z = makeZip(files); return new Blob([z], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+function exportMultiSheet(fileName, sheets){ fileDialog(makeXlsxMulti(sheets), safeFile(fileName) + ".xlsx", "ملف Excel جاهز"); }
+var ROWBG = { green: "#d8f3df", red: "#fbd9d9", yellow: "#fff2c7", gray: "#e7e6ee", blue: "#ddebf7", secA: "#edebff", secB: "#eaf4ff" };
 function tableHTML(title, sub, cols, rows, rowColor, legend){
   var h1 = '<h1>' + esc(title) + '</h1>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '');
   if (legend && legend.length) h1 += '<div class="legend" style="margin-bottom:8px">' + legend.map(function(l){ return '<span style="background:' + ROWBG[l[0]] + '">' + esc(l[1]) + '</span>'; }).join("") + '</div>';
