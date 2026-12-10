@@ -121,22 +121,35 @@
     var data = rows.slice(hi + 1).map(function(r){ var o = {}; cols.forEach(function(cc, j){ o[cc] = r[j] == null ? "" : String(r[j]); }); return o; });
     return { cols: cols, rows: data };
   }
-  /* استيراد أسماء المربّين من كشف يحوي عمود «مربي الشعبة» (مثل كشف أتمّوا بعض) */
+  /* ---------- جمع أسماء المربّين بذكاء من أي جدول ---------- */
+  function isMurabbiName(name){ return name && !/#n\/a/i.test(name) && name.length >= 3 && !/^\d/.test(name) && !/^0/.test(name); }
+  function murabbiFromTable(cols, rows, into){
+    /* أي عمود يحوي «مربي» وليس «ملاحظات»، وأي عمود شعبة/صف للمطابقة */
+    var cM = cols.filter(function(c){ var nc = normAr(c); return /مربي/.test(nc) && !/ملاحظ/.test(nc); })[0];
+    if (!cM) return false;
+    var cSec = findCol(cols, /الشعبه|section/) || findCol(cols, /^الصف|الصف$/);
+    var cGrade = findCol(cols, /^الصف/);
+    if (!cSec) return false;
+    rows.forEach(function(r){ var name = clean(r[cM]); if (!isMurabbiName(name)) return; var ck = secCanon(cGrade ? r[cGrade] : r[cSec], r[cSec]); if (ck.indexOf("?") > -1) return; into[ck] = name; });
+    return true; /* وُجد عمود مربّي */
+  }
+  function scanClassesMurabbi(into){ var any = false; (typeof CLASSES !== "undefined" ? CLASSES : []).forEach(function(cl){ if (cl && cl.cols && cl.rows && murabbiFromTable(cl.cols, cl.rows, into)) any = true; }); return any; }
+  /* تحديث تلقائي من كل الكشوف الموجودة */
+  function autoMurabbi(){ var into = {}; scanClassesMurabbi(into); var n = 0; Object.keys(into).forEach(function(ck){ if (into[ck] && MURABBI[ck] !== into[ck]){ MURABBI[ck] = into[ck]; } if (into[ck]) n++; }); if (n) saveMurabbi(); return n; }
+  /* استيراد ملف جديد فيه أسماء المربّين (منتقي ظاهر موثوق) */
   function importMurabbi(cb){
-    var inp = h("input", { type: "file", accept: ".xlsx,.csv,.txt", style: "display:none" });
-    document.body.appendChild(inp);
-    inp.onchange = function(e){ var f = e.target.files[0]; if (!f){ inp.remove(); return; } busy(true, "جارٍ القراءة…");
-      readSheetFile(f).then(function(sheets){ var n = 0;
-        sheets.forEach(function(sh){ if (!sh.rows || sh.rows.length < 2) return; var t = tableFind(sh.rows, /مربي|اسم الطالب/), cols = t.cols;
-          var cM = findCol(cols, /^مربي|مربي الشعبه|مربي الفصل/); var cSec = findCol(cols, /الشعبه|^الصف|section/); var cGrade = findCol(cols, /^الصف/);
-          if (!cM || !cSec) return;
-          t.rows.forEach(function(r){ var name = clean(r[cM]); if (!name || /#n\/a/i.test(name) || name.length < 3 || /^\d/.test(name)) return; var ck = secCanon(cGrade ? r[cGrade] : r[cSec], r[cSec]); if (ck.indexOf("?") > -1) return; if (!MURABBI[ck]){ MURABBI[ck] = name; n++; } });
-        });
-        saveMurabbi(); busy(false); toast("أُضيف " + arNum(n) + " اسم مربٍّ"); if (cb) cb();
-      }).catch(function(err){ busy(false); alert(err.message); });
-      inp.remove();
+    var lab = h("label", { class: "drop" }, '<input type="file" accept=".xlsx,.xls,.csv,.txt"><div style="font-weight:700">اختر أي كشف فيه أسماء المربّين</div><div class="mut">مثل «أتمّوا بعض» — يُطابَق تلقائياً مع الشعب</div>');
+    var box = modal("استيراد أسماء المربّين", lab, [{ t: "إلغاء" }]);
+    lab.querySelector("input").onchange = function(e){ var f = e.target.files[0]; if (!f) return; box.close(); busy(true, "جارٍ القراءة…");
+      readSheetFile(f).then(function(sheets){ var into = {}, sawCol = false;
+        sheets.forEach(function(sh){ if (!sh.rows || sh.rows.length < 2) return; var t = tableFind(sh.rows, /مربي|اسم الطالب|الشعبه/); if (murabbiFromTable(t.cols, t.rows, into)) sawCol = true; });
+        scanClassesMurabbi(into); /* يدمج ما في الكشوف الموجودة أيضاً */
+        var n = 0; Object.keys(into).forEach(function(ck){ if (into[ck]){ MURABBI[ck] = into[ck]; n++; } });
+        busy(false);
+        if (!sawCol && !n){ alert("لم أجد عمود أسماء المربّين في هذا الملف.\nجرّب كشف «أتمّوا بعض الاختبارات»، أو أي كشف فيه عمود «مربي الشعبة» وعمود الشعبة."); return; }
+        saveMurabbi(); toast("طابقتُ أسماء " + arNum(n) + " مربٍّ"); if (cb) cb();
+      }).catch(function(err){ busy(false); alert("تعذّرت القراءة: " + err.message); });
     };
-    inp.click();
   }
 
   /* ---------- كل الطلاب مسطّحين (للفرز) ---------- */
@@ -180,6 +193,7 @@
       cfgCard(m); return;
     }
 
+    try { autoMurabbi(); } catch(e){}
     var tot = schoolTotals();
     var sum = h("div", { class: "card" }, '<h2>' + esc(schoolName() || "المدرسة") + '</h2><p class="mut">' + arNum(tot.sections) + ' شعبة • ' + arNum(tot.total) + ' طالب • آخر استيراد ' + esc(new Date(MASTER.at).toLocaleDateString("ar")) + '</p>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
@@ -504,6 +518,7 @@
       '</div></body></html>';
   }
   function teacherReports(){
+    try { autoMurabbi(); } catch(e){}
     var theme = PREF.get("repTheme", "بنفسجي");
     var body = h("div", null, '<p class="mut">تقرير مستقلّ لكل شعبة (لمربّيها)، بدفعات، مع مشاركة لكل واحد.</p>');
     var pickWrap = h("div", { style: "max-height:40vh;overflow:auto" });
@@ -525,6 +540,7 @@
      شهادات شكر المربّين (≥ الحد) باسم المدير
      ========================================================================= */
   function thanksCerts(){
+    try { autoMurabbi(); } catch(e){}
     var cut = +PREF.get("thanksCut", 90);
     var qualify = MASTER.sections.filter(function(sec){ return stats(sec).comp >= cut && murabbiOf(sec); });
     var theme = PREF.get("repTheme", "ذهبي");
@@ -622,6 +638,7 @@
     toast("أُضيف " + arNum(n) + " كشفاً. صار جلب الأرقام متاحاً لكل الشعب.");
   }
   function murabbiEditor(){
+    try { autoMurabbi(); } catch(e){}
     var body = h("div", null, '<p class="mut">أسماء مربّي الشعب (تظهر في التقارير والشهادات). استوردها تلقائياً من كشف «أتمّوا بعض»، أو اكتبها يدوياً.</p>');
     body.appendChild(btn("استيراد أسماء المربّين من كشف", "pri wide", function(){ importMurabbi(function(){ box.close(); murabbiEditor(); }); }));
     var wrap = h("div", { style: "max-height:46vh;overflow:auto;margin-top:8px" });
