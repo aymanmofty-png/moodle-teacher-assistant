@@ -109,6 +109,72 @@
       '</div></div></div></div></body></html>';
   };
 
+  /* ---------- طبقة استيراد موحّدة: اختيار صفّ العناوين وربط الأعمدة يدوياً ---------- */
+  MTAX.importMap = function(opts){
+    /* opts: {title, pick, mapKey, fields:[{key,label,req,re}], onDone(result)} */
+    var SST = "flex:1;border:1px solid var(--line);border-radius:8px;padding:6px";
+    var lab = h("label", { class: "drop" }, '<input type="file" accept=".xlsx,.xls,.csv,.txt"><div style="font-weight:700">' + esc(opts.pick || "اختر الملف") + '</div><div class="mut">ستؤكّد ربط الأعمدة بعد الاختيار</div>');
+    var pickBox = modal(opts.title || "استيراد", lab, [{ t: "إلغاء" }]);
+    lab.querySelector("input").onchange = function(e){ var f = e.target.files[0]; if (!f) return; pickBox.close(); busy(true, "جارٍ القراءة…");
+      readSheetFile(f).then(function(sheets){ busy(false); if (!sheets || !sheets.length){ alert("ملف فارغ"); return; } mapUI(sheets, f.name); }).catch(function(err){ busy(false); alert("تعذّرت القراءة: " + err.message); });
+    };
+    function auto(cols, re){ if (!re) return ""; for (var i = 0; i < cols.length; i++){ if (re.test(normAr(cols[i]))) return cols[i]; } return ""; }
+    function colsAt(rows, hi){ var head = rows[hi] || [], cols = []; for (var c = 0; c < head.length; c++){ var nm = String(head[c] == null ? "" : head[c]).trim() || ("عمود " + (c + 1)); while (cols.indexOf(nm) > -1) nm += "*"; cols.push(nm); } return cols; }
+    function guessHeader(rows){ var best = -1, bs = -1; for (var i = 0; i < Math.min(rows.length, 15); i++){ var r = rows[i] || []; var ne = r.filter(function(c){ return String(c == null ? "" : c).trim(); }).length; if (ne < 2) continue; var sc = 0; opts.fields.forEach(function(fl){ if (fl.re && r.some(function(c){ return fl.re.test(normAr(c || "")); })) sc++; }); sc = sc * 100 + ne; if (sc > bs){ bs = sc; best = i; } } return best < 0 ? 0 : best; }
+    function mapUI(sheets, fname){
+      var saved = PREF.get(opts.mapKey, null); try { saved = typeof saved === "string" ? JSON.parse(saved) : saved; } catch(e){ saved = null; }
+      var si = 0; sheets.forEach(function(sh, i){ if ((sh.rows || []).length > (sheets[si].rows || []).length) si = i; });
+      var hi = 0, cols = [], sels = {};
+      var body = h("div", null);
+      if (sheets.length > 1){ body.appendChild(h("p", { class: "mut", style: "margin:2px 0" }, "الورقة:")); var ss = h("select", { style: SST }); sheets.forEach(function(sh, i){ ss.appendChild(h("option", { value: i }, sh.name || ("ورقة " + (i + 1)))); }); ss.value = si; ss.onchange = function(){ si = +ss.value; rebuild(); }; body.appendChild(ss); }
+      body.appendChild(h("p", { class: "mut", style: "margin:8px 0 2px" }, "صفّ العناوين:"));
+      var hdr = h("select", { style: SST }); body.appendChild(hdr);
+      body.appendChild(h("p", { class: "mut", style: "margin:8px 0 2px" }, "ربط الأعمدة (* إلزامي):"));
+      var fw = h("div", null); body.appendChild(fw);
+      hdr.onchange = function(){ hi = +hdr.value; drawFields(); };
+      function rebuild(){ var rows = sheets[si].rows || []; hdr.innerHTML = ""; for (var i = 0; i < Math.min(rows.length, 15); i++){ var r = rows[i] || []; if (!r.filter(function(c){ return String(c == null ? "" : c).trim(); }).length) continue; var p = r.slice(0, 3).map(function(c){ return String(c == null ? "" : c).slice(0, 12); }).join(" | "); hdr.appendChild(h("option", { value: i }, "صف " + (i + 1) + ": " + p)); } hi = guessHeader(rows); hdr.value = hi; drawFields(); }
+      function drawFields(){ var rows = sheets[si].rows || []; cols = colsAt(rows, hi); fw.innerHTML = ""; sels = {}; opts.fields.forEach(function(fl){ var row = h("div", { class: "row", style: "margin-bottom:5px;align-items:center" }); row.appendChild(h("div", { style: "width:92px;font-size:13px" }, fl.label + (fl.req ? " *" : ""))); var cs = h("select", { style: "flex:1;border:1px solid var(--line);border-radius:8px;padding:6px" }); cs.appendChild(h("option", { value: "" }, "—")); cols.forEach(function(c){ cs.appendChild(h("option", { value: c }, c)); }); var def = (saved && saved[fl.key] && cols.indexOf(saved[fl.key]) > -1) ? saved[fl.key] : auto(cols, fl.re); cs.value = def || ""; sels[fl.key] = cs; row.appendChild(cs); fw.appendChild(row); }); }
+      rebuild();
+      modal(opts.title || "ربط الأعمدة", body, [
+        { t: "موافق", pri: true, fn: function(){ var map = {}, colIdx = {}, miss = []; opts.fields.forEach(function(fl){ var v = sels[fl.key].value; if (v){ map[fl.key] = v; colIdx[fl.key] = cols.indexOf(v); } else if (fl.req) miss.push(fl.label); }); if (miss.length){ alert("اختر عموداً لـ: " + miss.join("، ")); return false; } PREF.set(opts.mapKey, JSON.stringify(map));
+          function rowsOf(sr){ return (sr || []).slice(hi + 1).map(function(r){ var o = {}; for (var k in colIdx){ var v = r[colIdx[k]]; o[k] = v == null ? "" : String(v); } return o; }); }
+          opts.onDone({ map: map, colIdx: colIdx, headerIdx: hi, sheets: sheets, sheetIdx: si, file: fname, rowsOf: rowsOf, rows: rowsOf(sheets[si].rows) });
+        } },
+        { t: "إلغاء" }
+      ]);
+    }
+  };
+
+  /* ---------- سجلّ أرقام مركزي: تعديل/إضافة رقم يُطبّق في كل مكان ---------- */
+  MTAX.phoneFix = DB.get("phoneFix", {});
+  MTAX.savePhoneFix = function(){ try { DB.set("phoneFix", MTAX.phoneFix); } catch(e){} };
+  function nk_(name){ try { return (typeof nmTokens === "function" ? nmTokens(name).join(" ") : String(name || "").trim()); } catch(e){ return String(name || "").trim(); } }
+  MTAX.getFix = function(sid, name){ var f = MTAX.phoneFix, d = digits(sid); if (d && f["id:" + d]) return f["id:" + d]; var k = nk_(name); if (k && f["nm:" + k]) return f["nm:" + k]; return ""; };
+  MTAX.applyFixToClasses = function(sid, name, phone){
+    if (typeof CLASSES === "undefined") return; var d = digits(sid), k = nk_(name);
+    CLASSES.forEach(function(cl){ if (!cl.rows || !cl.map || !cl.map.phone) return; var pc = cl.map.phone;
+      cl.rows.forEach(function(r){ var rid = cl.map.id ? digits(r[cl.map.id]) : "", rn = cl.map.name ? nk_(r[cl.map.name]) : "";
+        if ((d && rid && rid === d) || (k && rn && rn === k)){ if (phone) r[pc] = phone; } }); });
+    try { if (typeof saveClasses === "function") saveClasses(); } catch(e){}
+  };
+  MTAX.setFix = function(sid, name, phone){ phone = String(phone == null ? "" : phone).trim(); var f = MTAX.phoneFix, d = digits(sid), k = nk_(name);
+    if (!phone){ if (d) delete f["id:" + d]; if (k) delete f["nm:" + k]; }
+    else { if (d) f["id:" + d] = phone; if (k) f["nm:" + k] = phone; }
+    MTAX.savePhoneFix(); MTAX.applyFixToClasses(sid, name, phone);
+    try { if (window.PHONEDIR && PHONEDIR.reset) PHONEDIR.reset(); } catch(e){}
+  };
+  MTAX.editPhone = function(sid, name, onSaved){
+    var cur = MTAX.getFix(sid, name); if (!cur){ try { cur = PHONEDIR.find({ id: sid, name: name }).join(" / "); } catch(e){ cur = ""; } }
+    var body = h("div", null, '<p class="mut">رقم (أو أرقام) <b>' + esc(name) + '</b> — يُطبَّق في كل الكشوف والتقارير. افصل بين رقمين بـ / </p>');
+    var inp = h("input", { type: "tel", value: cur, placeholder: "0599xxxxxx / 0597xxxxxx", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;direction:ltr;text-align:left" });
+    body.appendChild(inp);
+    modal("تعديل الرقم", body, [
+      { t: "حفظ", pri: true, fn: function(){ MTAX.setFix(sid, name, inp.value.trim()); toast("حُفظ الرقم في كل الكشوف"); if (onSaved) onSaved(); } },
+      { t: "مسح", fn: function(){ MTAX.setFix(sid, name, ""); toast("مُسح"); if (onSaved) onSaved(); } },
+      { t: "إلغاء" }
+    ]);
+  };
+
   /* ---------- قوالب الرسائل (قابلة للتعديل) ---------- */
   var DEF_TPL = {
     notattempt: "السلام عليكم، لم يؤدِّ ابنكم {الاسم} اختبار «{الاختبار}» بعد. نرجو تذكيره بأدائه قبل إغلاقه. شكراً لتعاونكم. إعداد {المعلم}",
@@ -147,6 +213,18 @@
   }
   function tierOf(st){ if (st.state !== "done") return ""; if (st.pct == null) return "ok"; if (st.pct >= topCut()) return "top"; if (st.pct < supCut()) return "support"; return "ok"; }
 
+  function parseExamMapped(rows){
+    var students = rows.map(function(r){
+      var scoreRaw = r.score || "", mm = /([\d.]+)\s*\/\s*([\d.]+)/.exec(String(scoreRaw).replace(/[٠-٩]/g, function(c){ return "٠١٢٣٤٥٦٧٨٩".indexOf(c); }));
+      var sc = mm ? parseFloat(mm[1]) : (r.score != null && r.score !== "" ? num(r.score) : null), mx = mm ? parseFloat(mm[2]) : null;
+      var pct = (r.pct != null && r.pct !== "") ? num(r.pct) : null; if (pct == null && sc != null && mx) pct = sc / mx * 100;
+      var state = classify(r.status != null && r.status !== "" ? r.status : ((r.attempts != null && num(r.attempts) === 0) ? "لم يحاول" : "مكتمل"));
+      var st = { name: clean(r.name), sid: r.sid ? digits(r.sid) : "", state: state, scoreStr: mm ? (arNum(mm[1]) + " / " + arNum(mm[2])) : (sc != null ? arNum(sc) : ""), score: sc, max: mx, pct: pct, date: r.date || "", section: r.section || "" };
+      st.tier = tierOf(st); return st;
+    }).filter(function(s){ return s.name; });
+    var first = rows[0] || {};
+    return { title: clean(first.exam) || "اختبار", subject: "", grade: clean(first.grade), section: clean(first.section), students: students };
+  }
   function parseExamSheet(cols, rows){
     var cName = findCol(cols, /الطالب|^الاسم$|اسم.*طالب|student|^name/) || findCol(cols, /اسم/);
     var cId   = findCol(cols, /رقم الطالب|الهويه|^id$|رقم المستخدم/);
@@ -206,6 +284,7 @@
 
   /* ---------- الهواتف من كل الكشوفات ---------- */
   function phonesFor(st){
+    var fx = MTAX.getFix(st.sid, st.name); if (fx) return fx;
     try { return PHONEDIR.find({ name: st.name, id: st.sid }).join(" / "); } catch(e){ return ""; }
   }
 
@@ -217,22 +296,25 @@
     var m = $("main"); m.innerHTML = "";
 
     var intro = h("div", { class: "card" }, '<h2>استورد تقرير الاختبار</h2><p class="mut">نزّل تقرير محاولات الاختبار من موقع الموديل الرسمي بنفسك (Excel أو CSV)، ثم استورده هنا. يبقى على جهازك، ولا يتصل التطبيق بالموديل إطلاقاً.</p>');
-    var lab = h("label", { class: "drop" }, '<input type="file" accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"><div style="font-weight:700">اختر ملف التقرير</div><div class="mut">يتعرّف على أعمدة: الطالب، الحالة، النسبة…</div>');
-    intro.appendChild(lab); m.appendChild(intro);
-    lab.querySelector("input").onchange = function(e){
-      var f = e.target.files[0]; if (!f) return;
-      busy(true, "جارٍ قراءة التقرير…");
-      readSheetFile(f).then(function(sheets){
-        var best = sheets.slice().sort(function(a,b){ return b.rows.length - a.rows.length; })[0];
-        if (!best || best.rows.length < 2) throw new Error("لم أجد بيانات في الملف.");
-        var t = tableFromRows(best.rows), ex = parseExamSheet(t.cols, t.rows);
-        if (!ex.students.length) throw new Error("لم أجد أسماء طلبة. تأكد أن الملف هو تقرير محاولات الاختبار.");
-        ex.id = uid(); ex.at = Date.now(); ex.file = f.name;
-        busy(false);
-        confirmImport(ex);
-      }).catch(function(err){ busy(false); alert(err.message); });
-      e.target.value = "";
-    };
+    intro.appendChild(btn("اختر ملف التقرير", "pri wide", function(){
+      MTAX.importMap({
+        title: "استيراد تقرير الاختبار", pick: "اختر ملف تقرير الاختبار", mapKey: "map_exam",
+        fields: [
+          { key: "name", label: "اسم الطالب", req: true, re: /الطالب|^الاسم|اسم.*طالب|student|^name|اسم/ },
+          { key: "status", label: "الحالة", re: /الحاله|state|status/ },
+          { key: "score", label: "الدرجة", re: /الدرجه النهائيه|^الدرجه|grade|mark|score/ },
+          { key: "pct", label: "النسبة", re: /نسبه|percent|%/ },
+          { key: "sid", label: "رقم الطالب", re: /رقم الطالب|الهويه|^id|رقم المستخدم/ },
+          { key: "attempts", label: "المحاولات", re: /المحاولات|attempt/ },
+          { key: "date", label: "التاريخ", re: /تاريخ/ },
+          { key: "section", label: "الشعبة", re: /الشعبه|section|class/ },
+          { key: "grade", label: "الصف", re: /^الصف/ },
+          { key: "exam", label: "اسم الاختبار", re: /الاختبار|exam|quiz/ }
+        ],
+        onDone: function(res){ var ex = parseExamMapped(res.rows); if (!ex.students.length){ alert("لم أجد أسماء طلبة. تأكد من ربط عمود «اسم الطالب»."); return; } ex.id = uid(); ex.at = Date.now(); ex.file = res.file; confirmImport(ex); }
+      });
+    }));
+    m.appendChild(intro);
 
     var l = h("div", { class: "card" }, '<h2>الاستيرادات</h2>');
     if (!EXAMS.length) l.appendChild(h("p", { class: "mut" }, "لا توجد استيرادات بعد."));
@@ -341,7 +423,8 @@
         if (st.pct != null) meta.push(arNum(Math.round(st.pct)) + "%");
         var it = h("div", { class: "list-item" }, '<div class="grow"><b>' + esc(st.name) + '</b><span class="mut">' + (meta.length ? esc(meta.join(" • ")) + ' • ' : '') + (ph ? '<span dir="ltr">' + esc(ph) + '</span>' : '<span style="color:#b3261e">بلا رقم</span>') + '</span></div>');
         var s = h("button", { class: "btn sm pri" }, "رسالة"); s.onclick = function(){ msgOneDialog(ex, viewKey, st); };
-        it.appendChild(s); body.appendChild(it);
+        var ed = h("button", { class: "btn sm" }, "✎ رقم"); ed.onclick = function(){ MTAX.editPhone(st.sid, st.name, drawGroup); };
+        it.appendChild(s); it.appendChild(ed); body.appendChild(it);
       });
     }
     drawGroup();
@@ -581,7 +664,8 @@
     function go2(kind){ PREF.set("exTpl_" + tplKind, ta.value); preSendCheck(list, function(ovr){ startSend(buildSel2(ex, list, ta.value, ovr), function(s){ return s._text; }, kind); }); }
     modal("إرسال جماعي: " + (GROUP_LABEL[groupKey] || ""), body, [
       { t: "واتساب (تسلسلي)", pri: true, fn: function(){ go2("wa"); } },
-      { t: "رسالة SMS", fn: function(){ go2("sms"); } },
+      { t: "SMS تسلسلي", fn: function(){ go2("sms"); } },
+      { t: "SMS تلقائي (جماعي)", fn: function(){ go2("auto"); } },
       { t: "حفظ القالب", fn: function(){ PREF.set("exTpl_" + tplKind, ta.value); toast("حُفظ القالب"); return false; } },
       { t: "إلغاء" }
     ]);
@@ -652,6 +736,8 @@
         var sms = h("button", { class: "btn sm" }, "SMS"); sms.onclick = function(){ openU("sms:" + localPhone(first) + "?body=" + encodeURIComponent(msg())); };
         it.appendChild(call); it.appendChild(wa); it.appendChild(sms);
       }
+      var ed = h("button", { class: "btn sm" }, "✎ رقم"); ed.onclick = function(){ MTAX.editPhone(st.sid, st.name, function(){ SCREENS.excall(id); }); };
+      it.appendChild(ed);
       var mk = h("button", { class: "btn sm" + (done[k] ? " pri" : "") }, done[k] ? "✎ النتيجة" : "النتيجة"); mk.onclick = function(){ outcomeMenu(st.name, function(val){ if (val === null) delete done[k]; else done[k] = { outcome: val, at: Date.now() }; saveContacted(); SCREENS.excall(id); }); };
       it.appendChild(mk); card.appendChild(it);
     }

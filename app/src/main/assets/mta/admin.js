@@ -96,6 +96,24 @@
     if (murabbiFound) saveMurabbi();
     return sections;
   }
+  /* بناء الشعب من استيراد مُطابَق (يطبّق نفس الربط على كل الأوراق) */
+  function parseMasterMapped(res){
+    var sections = [];
+    res.sheets.forEach(function(sh){
+      var rows = res.rowsOf(sh.rows);
+      var students = rows.map(function(r){
+        var phones = []; [r.phone1, r.phone2, r.phone3].forEach(function(p){ var d = digits(p); if (d && !/^0+$/.test(d) && d.length >= 7) phones.push(d); });
+        return { name: clean(r.name), sid: r.sid ? digits(r.sid) : "", phones: phones, status: classify(r.status), statusText: clean(r.status), note: clean(r.note), active: clean(r.active) };
+      }).filter(function(s){ return s.name; });
+      if (!students.length) return;
+      var first = rows[0] || {};
+      var grade = clean(first.grade) || (sh.name || "").replace(/_.*/, "");
+      var secNo = clean(first.section) || (sh.name || "").replace(/.*_/, "");
+      var secKey = normAr(grade) + "|" + normAr(secNo), canonKey = secCanon(grade, secNo);
+      sections.push({ secKey: secKey, canonKey: canonKey, grade: grade, section: secNo, label: (grade + " " + secNo).trim(), students: students });
+    });
+    return sections;
+  }
   function clean(s){ return String(s == null ? "" : s).replace(/\s+/g, " ").trim(); }
 
   /* ---------- إحصاء شعبة ---------- */
@@ -110,7 +128,8 @@
     MASTER.sections.forEach(function(sec){ var st = stats(sec); a += st.all; s += st.some; n += st.none; t += st.total; });
     return { all: a, some: s, none: n, total: t, att: t ? Math.round((a + s) / t * 100) : 0, comp: t ? Math.round((a + 0.5 * s) / t * 100) : 0, sections: MASTER.sections.length };
   }
-  function murabbiOf(sec){ return MURABBI[sec.canonKey] || MURABBI[sec.secKey] || ""; }
+  function ckOf(sec){ return sec.canonKey || secCanon(sec.grade, sec.section); }
+  function murabbiOf(sec){ return MURABBI[ckOf(sec)] || MURABBI[sec.secKey] || ""; }
   /* قراءة جدول مع تحديد صف العناوين الحقيقي (يتجاوز ترويسة العنوان/التاريخ) */
   function tableFind(rows, mustHaveRe){
     var hi = -1;
@@ -136,20 +155,24 @@
   function scanClassesMurabbi(into){ var any = false; (typeof CLASSES !== "undefined" ? CLASSES : []).forEach(function(cl){ if (cl && cl.cols && cl.rows && murabbiFromTable(cl.cols, cl.rows, into)) any = true; }); return any; }
   /* تحديث تلقائي من كل الكشوف الموجودة */
   function autoMurabbi(){ var into = {}; scanClassesMurabbi(into); var n = 0; Object.keys(into).forEach(function(ck){ if (into[ck] && MURABBI[ck] !== into[ck]){ MURABBI[ck] = into[ck]; } if (into[ck]) n++; }); if (n) saveMurabbi(); return n; }
-  /* استيراد ملف جديد فيه أسماء المربّين (منتقي ظاهر موثوق) */
+  /* استيراد ملف فيه أسماء المربّين عبر الطبقة الموحّدة (اختيار العمود يدوياً متاح) */
   function importMurabbi(cb){
-    var lab = h("label", { class: "drop" }, '<input type="file" accept=".xlsx,.xls,.csv,.txt"><div style="font-weight:700">اختر أي كشف فيه أسماء المربّين</div><div class="mut">مثل «أتمّوا بعض» — يُطابَق تلقائياً مع الشعب</div>');
-    var box = modal("استيراد أسماء المربّين", lab, [{ t: "إلغاء" }]);
-    lab.querySelector("input").onchange = function(e){ var f = e.target.files[0]; if (!f) return; box.close(); busy(true, "جارٍ القراءة…");
-      readSheetFile(f).then(function(sheets){ var into = {}, sawCol = false;
-        sheets.forEach(function(sh){ if (!sh.rows || sh.rows.length < 2) return; var t = tableFind(sh.rows, /مربي|اسم الطالب|الشعبه/); if (murabbiFromTable(t.cols, t.rows, into)) sawCol = true; });
-        scanClassesMurabbi(into); /* يدمج ما في الكشوف الموجودة أيضاً */
+    MTAX.importMap({
+      title: "استيراد أسماء المربّين", pick: "اختر أي كشف فيه أسماء المربّين", mapKey: "map_murabbi",
+      fields: [
+        { key: "murabbi", label: "اسم المربّي", req: true, re: /^مربي|مربي الشعبه|مربي الفصل/ },
+        { key: "section", label: "الشعبة", req: true, re: /الشعبه|^الصف|section/ },
+        { key: "grade", label: "الصف", re: /^الصف/ }
+      ],
+      onDone: function(res){
+        var into = {};
+        res.sheets.forEach(function(sh){ res.rowsOf(sh.rows).forEach(function(r){ var name = clean(r.murabbi); if (!isMurabbiName(name)) return; var ck = secCanon(r.grade || r.section, r.section); if (ck.indexOf("?") > -1) return; into[ck] = name; }); });
+        scanClassesMurabbi(into);
         var n = 0; Object.keys(into).forEach(function(ck){ if (into[ck]){ MURABBI[ck] = into[ck]; n++; } });
-        busy(false);
-        if (!sawCol && !n){ alert("لم أجد عمود أسماء المربّين في هذا الملف.\nجرّب كشف «أتمّوا بعض الاختبارات»، أو أي كشف فيه عمود «مربي الشعبة» وعمود الشعبة."); return; }
+        if (!n){ alert("لم أجد أسماء مربّين قابلة للمطابقة. تأكد من ربط عمودَي «اسم المربّي» و«الشعبة»."); return; }
         saveMurabbi(); toast("طابقتُ أسماء " + arNum(n) + " مربٍّ"); if (cb) cb();
-      }).catch(function(err){ busy(false); alert("تعذّرت القراءة: " + err.message); });
-    };
+      }
+    });
   }
 
   /* ---------- كل الطلاب مسطّحين (للفرز) ---------- */
@@ -183,9 +206,25 @@
     var m = $("main"); m.innerHTML = "";
 
     var imp = h("div", { class: "card" }, '<h2>كشف حالة تقدّم الطلاب</h2><p class="mut">استورد كشف الوكالة (كل الشعب). لا يتصل بالموديل، ويبقى على جهازك.</p>');
-    var lab = h("label", { class: "drop" }, '<input type="file" accept=".xlsx,.csv,.txt"><div style="font-weight:700">اختر كشف «حالة تقدم الطلاب»</div><div class="mut">يتعرّف على: الصف، الشعبة، الحالة، الجوالات</div>');
-    imp.appendChild(lab); m.appendChild(imp);
-    lab.querySelector("input").onchange = function(e){ var f = e.target.files[0]; if (!f) return; busy(true, "جارٍ القراءة…"); readSheetFile(f).then(function(sheets){ var secs = parseMaster(sheets); if (!secs.length) throw new Error("لم أجد بيانات شعب. تأكد أنه كشف حالة التقدم."); MASTER = { at: Date.now(), file: f.name, sections: secs }; saveMaster(); pushSnapshot(); busy(false); toast("استُورد " + arNum(secs.length) + " شعبة"); drawAdmin(); }).catch(function(err){ busy(false); alert(err.message); }); e.target.value = ""; };
+    imp.appendChild(btn("اختر كشف «حالة تقدم الطلاب»", "pri wide", function(){
+      MTAX.importMap({
+        title: "استيراد كشف حالة التقدم", pick: "اختر كشف «حالة تقدم الطلاب»", mapKey: "map_master",
+        fields: [
+          { key: "name", label: "اسم الطالب", req: true, re: /اسم الطالب|^الاسم|student/ },
+          { key: "grade", label: "الصف", re: /^الصف|grade/ },
+          { key: "section", label: "الشعبة", re: /الشعبه|section/ },
+          { key: "sid", label: "رقم الهوية", re: /بطاقه التعريف|الهويه|^id|رقم الطالب/ },
+          { key: "status", label: "الحالة", req: true, re: /الحاله|^اتم|status/ },
+          { key: "phone1", label: "جوال 1", re: /جوال ?1|هاتف ?1|^جوال|phone/ },
+          { key: "phone2", label: "جوال 2", re: /جوال ?2|هاتف ?2/ },
+          { key: "phone3", label: "جوال 3", re: /جوال ?3|هاتف ?3/ },
+          { key: "note", label: "ملاحظات", re: /ملاحظات حول/ },
+          { key: "active", label: "مجموعة الواتساب", re: /نشط|مجموعه/ }
+        ],
+        onDone: function(res){ var secs = parseMasterMapped(res); if (!secs.length){ alert("لم أجد بيانات شعب. تأكد من ربط عمودَي الاسم والحالة."); return; } MASTER = { at: Date.now(), file: res.file, sections: secs }; saveMaster(); pushSnapshot(); toast("استُورد " + arNum(secs.length) + " شعبة"); drawAdmin(); }
+      });
+    }));
+    m.appendChild(imp);
 
     if (!MASTER){
       var info = h("div", { class: "card" }, '<p class="mut">بعد الاستيراد ستظهر هنا: تقرير المدرسة، الفرز، تقارير المعلمين، وشهادات الشكر.</p>');
@@ -193,6 +232,7 @@
       cfgCard(m); return;
     }
 
+    try { var mig = false; MASTER.sections.forEach(function(sec){ if (!sec.canonKey){ sec.canonKey = secCanon(sec.grade, sec.section); mig = true; } }); if (mig) saveMaster(); } catch(e){}
     try { autoMurabbi(); } catch(e){}
     var tot = schoolTotals();
     var sum = h("div", { class: "card" }, '<h2>' + esc(schoolName() || "المدرسة") + '</h2><p class="mut">' + arNum(tot.sections) + ' شعبة • ' + arNum(tot.total) + ' طالب • آخر استيراد ' + esc(new Date(MASTER.at).toLocaleDateString("ar")) + '</p>' +
@@ -218,7 +258,6 @@
     var f1 = h("div", { class: "row" });
     f1.appendChild(btn("فرز جاهز", "pri", presetFilters));
     f1.appendChild(btn("فرز مرن", "", flexFilter));
-    f1.appendChild(btn("فرز بالذكاء", "", aiFilter));
     fil.appendChild(f1);
     if (SNAPS.length > 1) fil.appendChild(btn("مقارنة زمنية (تطوّر)", "", timeCompare));
     m.appendChild(fil);
@@ -373,7 +412,10 @@
      قائمة طلاب: عرض + تصدير + إرسال
      ========================================================================= */
   var LIST_COLS = ["الصف", "الشعبة", "الاسم", "رقم الهوية", "جوال 1", "جوال 2", "جوال 3", "الحالة"];
-  function rowOf(s){ return { "الصف": s.grade, "الشعبة": s.section, "الاسم": s.name, "رقم الهوية": s.sid, "جوال 1": s.phones[0] || "", "جوال 2": s.phones[1] || "", "جوال 3": s.phones[2] || "", "الحالة": STAT_AR[s.status] || s.statusText, __sk: s.grade + " " + s.section }; }
+  function fixOf(s){ try { return (window.MTAX && MTAX.getFix) ? MTAX.getFix(s.sid, s.name) : ""; } catch(e){ return ""; } }
+  function phonesArr(s){ var fx = fixOf(s); if (fx) return fx.split(/[\/,،]+/).map(function(x){ return x.trim(); }).filter(Boolean); return s.phones || []; }
+  function phonesStr(s){ var a = phonesArr(s); return a.join(" / "); }
+  function rowOf(s){ var p = phonesArr(s); return { "الصف": s.grade, "الشعبة": s.section, "الاسم": s.name, "رقم الهوية": s.sid, "جوال 1": p[0] || "", "جوال 2": p[1] || "", "جوال 3": p[2] || "", "الحالة": STAT_AR[s.status] || s.statusText, __sk: s.grade + " " + s.section }; }
   function listRows(list){ return list.map(rowOf); }
   function secOrder(list){ var seen = {}, ord = []; list.forEach(function(s){ var k = s.grade + " " + s.section; if (!seen[k]){ seen[k] = 1; ord.push(k); } }); return ord; }
   function secColorFn(list){ var ord = secOrder(list), idx = {}; ord.forEach(function(k, i){ idx[k] = i % 2 ? "secB" : "secA"; }); return function(r){ return idx[r.__sk]; }; }
@@ -391,8 +433,10 @@
     var shown = 0, curSec = null;
     for (var i = 0; i < list.length && shown < 500; i++){ var s = list[i], sk = s.grade + " " + s.section;
       if (sk !== curSec){ curSec = sk; var idx = secs.indexOf(sk); c.appendChild(h("div", { style: "background:" + (idx % 2 ? "#eaf4ff" : "#edebff") + ";border-radius:10px;padding:6px 10px;margin:8px 0 4px;font-weight:800" }, esc(sk) + " (" + arNum(list.filter(function(x){ return (x.grade + " " + x.section) === sk; }).length) + ")")); }
-      var ph = s.phones.join(" / ");
-      c.appendChild(h("div", { class: "list-item" }, '<div class="grow"><b>' + esc(s.name) + '</b><span class="mut">' + esc(STAT_AR[s.status] || "") + ' • ' + (ph ? '<span dir="ltr">' + esc(ph) + '</span>' : 'بلا رقم') + '</span></div>')); shown++;
+      var ph = phonesStr(s);
+      var it = h("div", { class: "list-item" }, '<div class="grow"><b>' + esc(s.name) + '</b><span class="mut">' + esc(STAT_AR[s.status] || "") + ' • ' + (ph ? '<span dir="ltr">' + esc(ph) + '</span>' : 'بلا رقم') + '</span></div>');
+      (function(st){ var ed = h("button", { class: "btn sm" }, "✎ رقم"); ed.onclick = function(){ if (window.MTAX && MTAX.editPhone) MTAX.editPhone(st.sid, st.name, function(){ studentList(title, list); }); }; it.appendChild(ed); })(s);
+      c.appendChild(it); shown++;
     }
     if (list.length > shown) c.appendChild(h("p", { class: "mut" }, "عُرض أول " + arNum(shown) + " (التصدير يشمل الكل)."));
     m.appendChild(c);
@@ -425,10 +469,11 @@
     var ta = h("textarea", { rows: 4, style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;font-family:inherit" }, dtpl);
     var body = h("div", null, '<p class="mut">متغيّرات: {الاسم} {الشعبة} {الصف} {الحالة}</p>');
     body.appendChild(ta);
-    function sel(){ return list.map(function(s){ return { name: s.name, phone: s.phones.join(" / "), id: s.sid, _text: ta.value.replace(/\{الاسم\}/g, s.name).replace(/\{الشعبة\}/g, s.grade + " " + s.section).replace(/\{الصف\}/g, s.grade).replace(/\{الحاله\}|\{الحالة\}/g, STAT_AR[s.status] || "") }; }); }
+    function sel(){ return list.map(function(s){ return { name: s.name, phone: phonesStr(s), id: s.sid, _text: ta.value.replace(/\{الاسم\}/g, s.name).replace(/\{الشعبة\}/g, s.grade + " " + s.section).replace(/\{الصف\}/g, s.grade).replace(/\{الحاله\}|\{الحالة\}/g, STAT_AR[s.status] || "") }; }); }
     modal("إرسال: " + title, body, [
       { t: "واتساب (تسلسلي)", pri: true, fn: function(){ PREF.set("admMsgTpl", ta.value); startSend(sel(), function(s){ return s._text; }, "wa"); } },
-      { t: "SMS", fn: function(){ PREF.set("admMsgTpl", ta.value); startSend(sel(), function(s){ return s._text; }, "sms"); } },
+      { t: "SMS تسلسلي", fn: function(){ PREF.set("admMsgTpl", ta.value); startSend(sel(), function(s){ return s._text; }, "sms"); } },
+      { t: "SMS تلقائي (جماعي)", fn: function(){ PREF.set("admMsgTpl", ta.value); startSend(sel(), function(s){ return s._text; }, "auto"); } },
       { t: "إلغاء" }
     ]);
   }
@@ -468,32 +513,6 @@
     ctl.appendChild(lg); body.appendChild(ctl);
     modal("فرز مرن", body, [
       { t: "عرض النتيجة", pri: true, fn: function(){ var res = applyFilters(allStudents(), specs, logic); if (!res.length){ toast("لا نتائج"); return false; } studentList("نتيجة الفرز", res); } },
-      { t: "إلغاء" }
-    ]);
-  }
-
-  /* =========================================================================
-     فرز بالذكاء الاصطناعي (يرسل الأعمدة والطلب فقط — لا بيانات الطلاب)
-     ========================================================================= */
-  function aiFilter(){
-    var ta = h("textarea", { rows: 3, placeholder: "مثال: طلاب التاسع الذين لم يحاولوا ولهم رقم جوال", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;font-family:inherit" });
-    var body = h("div", null, '<p class="mut">اكتب طلبك بالعربية. لا تُرسَل بيانات الطلاب للذكاء، فقط أسماء الأعمدة وطلبك، ويُطبَّق الفرز على جهازك.</p>');
-    body.appendChild(ta);
-    modal("فرز بالذكاء", body, [
-      { t: "نفّذ", pri: true, fn: function(){
-        var q = ta.value.trim(); if (!q){ toast("اكتب طلبك"); return false; }
-        busy(true, "يحوّل طلبك إلى فرز…");
-        var fieldList = FIELDS.map(function(x){ return x[0] + "=" + x[1]; }).join("، ");
-        var prompt = "لديك قائمة طلاب بالحقول (المفتاح=الاسم العربي): " + fieldList + ". قيم حقل status: all=أتمّ الجميع, some=أتمّ البعض, none=لم يحاول. حوّل طلب المستخدم إلى JSON فقط بالشكل: {\"filters\":[{\"field\":\"<مفتاح>\",\"op\":\"eq|contains|neq|nonempty\",\"value\":\"<نص>\"}],\"logic\":\"and|or\",\"sort\":{\"field\":\"<مفتاح>\",\"dir\":\"asc|desc\"}}. استعمل قيم status الإنجليزية (all/some/none) عند الفرز على الحالة. لحقل الهاتف استعمل op=nonempty للدلالة على وجود رقم. طلب المستخدم: " + q;
-        aiCall([{ text: prompt }], { temp: 0 }).then(function(spec){
-          busy(false);
-          var specs = (spec.filters || []).filter(function(f){ return f && f.field; });
-          var res = applyFilters(allStudents(), specs, spec.logic || "and");
-          if (spec.sort && spec.sort.field){ var dir = spec.sort.dir === "asc" ? 1 : -1; res.sort(function(a, b){ var x = fieldVal(a, spec.sort.field), y = fieldVal(b, spec.sort.field); return x > y ? dir : x < y ? -dir : 0; }); }
-          if (!res.length){ toast("لا نتائج مطابقة"); return; }
-          studentList("نتيجة الذكاء", res);
-        }).catch(function(e){ busy(false); alert("تعذّر الفرز بالذكاء: " + e.message); });
-      } },
       { t: "إلغاء" }
     ]);
   }
@@ -642,7 +661,7 @@
     var body = h("div", null, '<p class="mut">أسماء مربّي الشعب (تظهر في التقارير والشهادات). استوردها تلقائياً من كشف «أتمّوا بعض»، أو اكتبها يدوياً.</p>');
     body.appendChild(btn("استيراد أسماء المربّين من كشف", "pri wide", function(){ importMurabbi(function(){ box.close(); murabbiEditor(); }); }));
     var wrap = h("div", { style: "max-height:46vh;overflow:auto;margin-top:8px" });
-    MASTER.sections.forEach(function(sec){ var row = h("div", { class: "row", style: "margin-bottom:6px" }); row.appendChild(h("div", { style: "width:110px;align-self:center;font-size:13px" }, esc(sec.label))); var inp = h("input", { value: murabbiOf(sec), placeholder: "اسم المربّي", style: "flex:1;border:1px solid var(--line);border-radius:8px;padding:6px" }); inp.oninput = function(){ MURABBI[sec.canonKey] = inp.value.trim(); }; row.appendChild(inp); wrap.appendChild(row); });
+    MASTER.sections.forEach(function(sec){ var row = h("div", { class: "row", style: "margin-bottom:6px" }); row.appendChild(h("div", { style: "width:110px;align-self:center;font-size:13px" }, esc(sec.label))); var inp = h("input", { value: murabbiOf(sec), placeholder: "اسم المربّي", style: "flex:1;border:1px solid var(--line);border-radius:8px;padding:6px" }); inp.oninput = function(){ MURABBI[ckOf(sec)] = inp.value.trim(); }; row.appendChild(inp); wrap.appendChild(row); });
     body.appendChild(wrap);
     var box = modal("مربّو الشعب", body, [{ t: "حفظ", pri: true, fn: function(){ saveMurabbi(); toast("حُفظ"); } }, { t: "إغلاق" }]);
   }
