@@ -1,5 +1,6 @@
 package android.print
 
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 
@@ -20,6 +21,6 @@ object PdfPrinter {
                 })
             }
             override fun onLayoutFailed(error: CharSequence?) { onDone(false, error?.toString()) }
-        })
+        }, Bundle())
     }
 }
