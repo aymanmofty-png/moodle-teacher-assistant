@@ -47,6 +47,12 @@ export default {
       return json({ url: u.origin + "/p/" + id }, 200, cors);
     }
 
+    /* «مدرستي»: دخول المعلمين بالكود ومزامنة الأرقام (يحتاج مخزن SCHOOL ومفتاح ADMIN_KEY) */
+    if (request.method === "POST") {
+      let peek = null; try { peek = await request.clone().json(); } catch (e) { peek = null; }
+      if (peek && peek.school) return handleSchool(peek, env, cors);
+    }
+
     if (request.method !== "POST") {
       return new Response(JSON.stringify({ ok: true, msg: "الخادم يعمل" }), {
         headers: { ...cors, "Content-Type": "application/json; charset=utf-8" },
@@ -143,4 +149,57 @@ function json(o, status, cors) {
     status,
     headers: { ...cors, "Content-Type": "application/json; charset=utf-8" },
   });
+}
+
+/* «مدرستي»: التحقّق من أكواد المعلمين ومزامنة تعديلات الأرقام.
+   يتطلّب مخزن KV باسم SCHOOL، ومفتاح ADMIN_KEY، مضبوطَين في إعدادات الـ Worker. */
+async function handleSchool(d, env, cors) {
+  if (!env.SCHOOL) return json({ ok: false, error: "لم يُجهَّز مخزن SCHOOL في الخادم" }, 200, cors);
+  const KV = env.SCHOOL;
+  const act = d.action;
+  try {
+    if (act === "login") {
+      const code = String(d.code || "").trim();
+      if (!code) return json({ ok: false, error: "أدخل الكود" }, 200, cors);
+      const raw = await KV.get("t:" + code);
+      if (!raw) return json({ ok: false, error: "كود غير صحيح" }, 200, cors);
+      const t = JSON.parse(raw);
+      return json({ ok: true, name: t.name || "", secs: t.secs || [] }, 200, cors);
+    }
+    if (act === "putTeachers") {
+      if (!env.ADMIN_KEY || d.key !== env.ADMIN_KEY) return json({ ok: false, error: "مفتاح المدير غير صحيح" }, 200, cors);
+      const list = Array.isArray(d.teachers) ? d.teachers : [];
+      let n = 0;
+      for (const t of list) {
+        const code = String(t.code || "").trim();
+        if (!code) continue;
+        await KV.put("t:" + code, JSON.stringify({ name: t.name || "", phone: t.phone || "", secs: t.secs || [] }));
+        n++;
+      }
+      return json({ ok: true, count: n }, 200, cors);
+    }
+    if (act === "pushPhones") {
+      const items = Array.isArray(d.items) ? d.items : [];
+      for (const it of items) {
+        const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+        await KV.put("p:" + id, JSON.stringify({ id, sid: it.sid || "", name: it.name || "", sec: it.sec || "", phone: it.phone || "", at: it.at || Date.now() }), { expirationTtl: 60 * 60 * 24 * 30 });
+      }
+      return json({ ok: true, count: items.length }, 200, cors);
+    }
+    if (act === "pullPhones") {
+      if (!env.ADMIN_KEY || d.key !== env.ADMIN_KEY) return json({ ok: false, error: "مفتاح المدير غير صحيح" }, 200, cors);
+      const l = await KV.list({ prefix: "p:" });
+      const items = [];
+      for (const k of l.keys.slice(0, 200)) { const v = await KV.get(k.name); if (v) items.push(JSON.parse(v)); }
+      return json({ ok: true, items }, 200, cors);
+    }
+    if (act === "ackPhone") {
+      if (!env.ADMIN_KEY || d.key !== env.ADMIN_KEY) return json({ ok: false, error: "مفتاح المدير غير صحيح" }, 200, cors);
+      if (d.id) await KV.delete("p:" + d.id);
+      return json({ ok: true }, 200, cors);
+    }
+    return json({ ok: false, error: "إجراء غير معروف" }, 200, cors);
+  } catch (e) {
+    return json({ ok: false, error: String(e && e.message || e) }, 200, cors);
+  }
 }

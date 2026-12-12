@@ -89,6 +89,96 @@
     shareAllBtn.onclick = function(){ if (MTA.shareFiles) MTA.shareFiles(JSON.stringify(all.map(function(x){ return x.fn; })), "image/png", JSON.stringify(all.map(function(x){ return x.b64; })), opt.title || "مشاركة"); };
     runBatch();
   };
+
+  /* =========================================================================
+     محرّك التصدير الموحّد: PDF متجهي + صور A4 لا تتبكسل + Excel + نسخ + واتساب
+     ========================================================================= */
+  MTAX.copy = function(text){ try { if (window.MTA && MTA.copy){ MTA.copy(String(text)); return true; } } catch(e){} try { navigator.clipboard.writeText(String(text)); return true; } catch(e){} return false; };
+  MTAX.makePdf = function(html, fname, title){
+    fname = String(fname || "تقرير").replace(/\.pdf$/i, "") + ".pdf";
+    if (window.MTA && MTA.htmlToPdf){
+      busy(true, "جارٍ تجهيز PDF…");
+      NET.call("htmlToPdf", [html, fname, title || fname]).then(function(r){
+        busy(false);
+        if (!r || !r.b64){ alert("تعذّر إنشاء PDF" + (r && r.error ? ": " + r.error : "")); return; }
+        fileDialog(b64Blob(r.b64, "application/pdf"), fname, "ملف PDF جاهز");
+      }, function(e){ busy(false); alert((e && e.message) || "تعذّر إنشاء PDF"); });
+      return true;
+    }
+    printPdf(html, title || fname); return false;
+  };
+  MTAX.waText = function(number, text){
+    var n = typeof waNum === "function" ? waNum(number) : String(number || "").replace(/\D/g, "");
+    if (!n){ toast("لا يوجد رقم"); return; }
+    var u = "https://wa.me/" + n + (text ? "?text=" + encodeURIComponent(text) : "");
+    if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u, "_blank");
+  };
+  MTAX.pagedImages = function(pages, baseName, title, width){
+    if (!(window.MTA && MTA.htmlToImage)){ toast("إنشاء الصور يعمل داخل التطبيق"); return; }
+    MTAX.batch({ list: pages.map(function(hh, i){ return { h: hh, i: i }; }), batch: 99999, width: width || 1240, title: title || "صور",
+      htmlOf: function(it){ return it.h; }, nameOf: function(it){ return safeFile(baseName || "صفحة") + "_" + arNum(it.i + 1) + ".png"; }, shareTitleOf: function(it){ return (title || baseName) + " " + arNum(it.i + 1); } });
+  };
+  MTAX.exportMenu = function(cfg){
+    var btns = [];
+    if (cfg.image) btns.push({ t: "🖼️ صور", pri: true, fn: cfg.image });
+    if (cfg.pdf) btns.push({ t: "📄 PDF", fn: cfg.pdf });
+    if (cfg.excel) btns.push({ t: "📊 Excel", fn: cfg.excel });
+    if (cfg.copy) btns.push({ t: "📋 نسخ", fn: cfg.copy });
+    if (cfg.wa) btns.push({ t: "🟢 واتساب", fn: cfg.wa });
+    btns.push({ t: "إغلاق" });
+    modal(cfg.title || "تصدير ومشاركة", h("div", null, '<p class="mut">' + esc(cfg.hint || "اختر الصيغة: الصور مقسّمة صفحات A4 حادّة، وPDF نصّ متجهي قابل للنسخ والاتصال باللمس.") + '</p>'), btns);
+  };
+  /* بناء خلية/صفّ موحّد مع رابط اتصال باللمس (يعمل في PDF) */
+  function rptCell(v, telCol, col){
+    if (telCol && col === telCol && v && v !== "—"){
+      var first = String(v).split(/[\/،,]/)[0].replace(/\s/g, "");
+      return '<a href="tel:' + esc(first) + '" style="color:#0a58ca;text-decoration:none;font-weight:700">' + esc(v) + '</a>';
+    }
+    return esc(v);
+  }
+  function rptTable(cols, rows, rowColor, telCol, accent){
+    var thead = '<tr style="background:' + accent + ';color:#fff">' + cols.map(function(c){ return '<th style="padding:9px 6px;font-size:12.5px;border:1px solid rgba(255,255,255,.3);white-space:nowrap">' + esc(c) + '</th>'; }).join('') + '</tr>';
+    var tbody = rows.map(function(r){ var bg = rowColor ? (ROWBG[rowColor(r)] || '') : ''; return '<tr style="background:' + (bg || '#fff') + ';page-break-inside:avoid">' + cols.map(function(c){ return '<td style="padding:6px;font-size:12px;border:1px solid #d7dde6;text-align:center">' + rptCell(r[c], telCol, c) + '</td>'; }).join('') + '</tr>'; }).join('');
+    return '<table style="width:100%;border-collapse:collapse;background:#fff">' + thead + tbody + '</table>';
+  }
+  function rptHead(cfg, accent){
+    return '<div style="background:linear-gradient(135deg,' + accent + ',' + (cfg.accent2 || accent) + ');color:#fff;padding:16px 18px"><div style="font-size:22px;font-weight:800">' + esc(cfg.title) + '</div>' + (cfg.sub ? '<div style="font-size:13px;opacity:.92;margin-top:3px">' + esc(cfg.sub) + '</div>' : '') + (cfg.note ? '<div style="font-size:12.5px;opacity:.9;margin-top:4px">' + esc(cfg.note) + '</div>' : '') + '</div>';
+  }
+  /* HTML كامل (كل الصفوف) — للـPDF المتجهي، يقسّمه محرّك الطباعة تلقائياً */
+  MTAX.reportFullHtml = function(cfg){
+    var accent = cfg.accent || "#1f3a63";
+    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '<style>@page{size:A4;margin:10mm}body{margin:0}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body><div dir="rtl" style="font-family:Tahoma,Arial;color:#1f1d3a">' + rptHead(cfg, accent) + '<div style="padding:12px 2px">' + rptTable(cfg.cols, cfg.rows, cfg.rowColor, cfg.telCol, accent) + (cfg.footer ? '<div style="text-align:center;color:#667;font-size:12px;margin-top:10px">' + esc(cfg.footer) + '</div>' : '') + '</div></div></body></html>';
+  };
+  /* مصفوفة صفحات A4 منفصلة — للصور الحادّة (كل صفحة صغيرة لا تتبكسل) */
+  MTAX.a4Pages = function(cfg){
+    var accent = cfg.accent || "#1f3a63", soft = cfg.soft || "#f3f6fb", per = cfg.perPage || 24;
+    var rows = cfg.rows, n = Math.max(1, Math.ceil(rows.length / per)), pages = [];
+    for (var p = 0; p < n; p++){
+      var slice = rows.slice(p * per, (p + 1) * per);
+      var foot = '<div style="display:flex;justify-content:space-between;color:#667;font-size:11px;padding:9px 6px"><span>' + esc(cfg.footer || "") + '</span><span>صفحة ' + arNum(p + 1) + ' من ' + arNum(n) + '</span></div>';
+      pages.push('<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '</head><body style="margin:0"><div dir="rtl" style="font-family:Tahoma,Arial;background:' + soft + ';width:100%;box-sizing:border-box">' + rptHead(cfg, accent) + '<div style="padding:12px 12px">' + rptTable(cfg.cols, slice, cfg.rowColor, cfg.telCol, accent) + '</div>' + foot + '</div></body></html>');
+    }
+    return pages;
+  };
+  /* تصدير تقرير جدولي بكل الصيغ من تعريف واحد */
+  MTAX.reportExport = function(cfg){
+    var fileBase = cfg.fileBase || cfg.title || "تقرير";
+    function txt(){
+      var out = (cfg.title || "") + (cfg.sub ? "\n" + cfg.sub : "") + "\n\n";
+      out += cfg.rows.map(function(r){ return cfg.cols.map(function(c){ return r[c]; }).join(" | "); }).join("\n");
+      if (cfg.footer) out += "\n\n" + cfg.footer;
+      return out;
+    }
+    MTAX.exportMenu({
+      title: cfg.menuTitle || "تصدير: " + (cfg.title || ""),
+      image: function(){ MTAX.pagedImages(MTAX.a4Pages(cfg), fileBase, cfg.title, cfg.imgWidth || 1240); },
+      pdf: function(){ MTAX.makePdf(MTAX.reportFullHtml(cfg), fileBase, cfg.title); },
+      excel: function(){ exportTable("xlsx", cfg.title || fileBase, cfg.sub || "", cfg.cols, cfg.rows, cfg.rowColor, cfg.legend); },
+      copy: function(){ if (MTAX.copy(txt())) toast("نُسخ — الصقه في واتساب"); },
+      wa: cfg.waNumber ? function(){ MTAX.waText(cfg.waNumber, cfg.waText || txt()); } : null
+    });
+  };
+
   /* قالب شهادة احترافي موحّد */
   MTAX.certHtml = function(o){
     var S2 = o.S2;

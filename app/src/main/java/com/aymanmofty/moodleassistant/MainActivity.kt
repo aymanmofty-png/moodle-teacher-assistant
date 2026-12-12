@@ -27,6 +27,10 @@ import android.os.ParcelFileDescriptor
 import android.graphics.pdf.PdfRenderer
 import android.app.NotificationManager
 import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PageRange
+import android.os.CancellationSignal
 import android.print.PrintManager
 import android.provider.MediaStore
 import android.telephony.SmsManager
@@ -557,6 +561,54 @@ class MainActivity : AppCompatActivity() {
         w.loadDataWithBaseURL("https://$HOST/", html, "text/html", "UTF-8", null)
     }
 
+    /* ===== PDF متجهي مباشر من HTML (نصّ حادّ، صفحات متعدّدة، بلا نافذة طباعة) ===== */
+    private val pdfRefs = ArrayList<WebView>()
+    private fun renderHtmlPdf(id: String, html: String, fileName: String, title: String) {
+        val w = WebView(this)
+        w.settings.javaScriptEnabled = false
+        root.addView(w, 0, FrameLayout.LayoutParams(1, 1))
+        pdfRefs.add(w)
+        var done = false
+        fun fail(msg: String) { try { root.removeView(w); pdfRefs.remove(w); w.destroy() } catch (_: Exception) {}; cb(id, JSONObject().put("error", msg).toString()) }
+        w.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(v: WebView, u: String?) {
+                if (done) return
+                done = true
+                main.postDelayed({
+                    try {
+                        val docName = if (title.isNotEmpty()) title else "تقرير"
+                        val adapter = v.createPrintDocumentAdapter(docName)
+                        val attrs = PrintAttributes.Builder()
+                            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                            .setResolution(PrintAttributes.Resolution("pdf", "pdf", 600, 600))
+                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                            .build()
+                        val file = File(cacheDir, "gen_${System.currentTimeMillis()}.pdf")
+                        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
+                        adapter.onLayout(null, attrs, CancellationSignal(), object : PrintDocumentAdapter.LayoutResultCallback() {
+                            override fun onLayoutFinished(info: PrintDocumentInfo?, changed: Boolean) {
+                                adapter.onWrite(arrayOf(PageRange.ALL_PAGES), pfd, CancellationSignal(), object : PrintDocumentAdapter.WriteResultCallback() {
+                                    override fun onWriteFinished(pages: Array<out PageRange>?) {
+                                        try {
+                                            try { pfd.close() } catch (_: Exception) {}
+                                            val bytes = file.readBytes()
+                                            try { root.removeView(w); pdfRefs.remove(w); w.destroy() } catch (_: Exception) {}
+                                            try { file.delete() } catch (_: Exception) {}
+                                            cb(id, JSONObject().put("b64", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("name", fileName).toString())
+                                        } catch (e: Throwable) { fail(e.message ?: "error") }
+                                    }
+                                    override fun onWriteFailed(err: CharSequence?) { fail(err?.toString() ?: "write failed") }
+                                })
+                            }
+                            override fun onLayoutFailed(err: CharSequence?) { fail(err?.toString() ?: "layout failed") }
+                        })
+                    } catch (e: Throwable) { fail(e.message ?: "error") }
+                }, 350)
+            }
+        }
+        w.loadDataWithBaseURL("https://$HOST/", html, "text/html", "UTF-8", null)
+    }
+
     inner class Bridge {
         @JavascriptInterface
         fun copy(text: String) {
@@ -651,6 +703,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun htmlToImage(id: String, html: String, width: Int) {
             runOnUiThread { renderHtmlImage(id, html, if (width > 0) width else 1080) }
+        }
+
+        @JavascriptInterface
+        fun htmlToPdf(id: String, html: String, fileName: String, title: String) {
+            runOnUiThread { renderHtmlPdf(id, html, fileName, title) }
         }
 
         @JavascriptInterface
