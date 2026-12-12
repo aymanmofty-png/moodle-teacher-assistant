@@ -585,23 +585,17 @@ class MainActivity : AppCompatActivity() {
                             .build()
                         val file = File(cacheDir, "gen_${System.currentTimeMillis()}.pdf")
                         val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
-                        adapter.onLayout(null, attrs, CancellationSignal(), object : PrintDocumentAdapter.LayoutResultCallback() {
-                            override fun onLayoutFinished(info: PrintDocumentInfo?, changed: Boolean) {
-                                adapter.onWrite(arrayOf(PageRange.ALL_PAGES), pfd, CancellationSignal(), object : PrintDocumentAdapter.WriteResultCallback() {
-                                    override fun onWriteFinished(pages: Array<out PageRange>?) {
-                                        try {
-                                            try { pfd.close() } catch (_: Exception) {}
-                                            val bytes = file.readBytes()
-                                            try { root.removeView(w); pdfRefs.remove(w); w.destroy() } catch (_: Exception) {}
-                                            try { file.delete() } catch (_: Exception) {}
-                                            cb(id, JSONObject().put("b64", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("name", fileName).toString())
-                                        } catch (e: Throwable) { fail(e.message ?: "error") }
-                                    }
-                                    override fun onWriteFailed(err: CharSequence?) { fail(err?.toString() ?: "write failed") }
-                                })
-                            }
-                            override fun onLayoutFailed(err: CharSequence?) { fail(err?.toString() ?: "layout failed") }
-                        })
+                        android.print.PdfPrinter.write(adapter, attrs, pfd) { ok, err ->
+                            if (ok) {
+                                try {
+                                    try { pfd.close() } catch (_: Exception) {}
+                                    val bytes = file.readBytes()
+                                    try { root.removeView(w); pdfRefs.remove(w); w.destroy() } catch (_: Exception) {}
+                                    try { file.delete() } catch (_: Exception) {}
+                                    cb(id, JSONObject().put("b64", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("name", fileName).toString())
+                                } catch (e: Throwable) { fail(e.message ?: "error") }
+                            } else { try { pfd.close() } catch (_: Exception) {}; fail(err ?: "write failed") }
+                        }
                     } catch (e: Throwable) { fail(e.message ?: "error") }
                 }, 350)
             }
