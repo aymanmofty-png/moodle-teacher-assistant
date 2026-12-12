@@ -466,6 +466,7 @@
     var opt = {
       group: defGroup,
       tpl: PREF.get("exBoardTpl", "cards"),
+      cols: +PREF.get("exBoardCols", 3),
       theme: PREF.get("exBoardTheme", "بنفسجي"),
       showGrades: (defGroup === "top" || defGroup === "done"),
       gradesTopOnly: false,
@@ -489,6 +490,11 @@
     var tr = h("div", { class: "row", style: "flex-wrap:wrap" });
     LAYOUTS.forEach(function(t){ var b = h("button", { class: "chip" + (opt.tpl === t[0] ? " on" : "") }, t[1]); b.onclick = function(){ opt.tpl = t[0]; [].forEach.call(tr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); }; tr.appendChild(b); });
     body.appendChild(tr);
+    /* عدد الأسماء في الصف (للشبكة) — أكثر = صورة أقصر وأوضح */
+    body.appendChild(h("p", { class: "mut", style: "margin:8px 0 2px" }, "أسماء في الصف (للشبكة):"));
+    var nr = h("div", { class: "row", style: "flex-wrap:wrap" });
+    [3, 4, 5].forEach(function(n){ var b = h("button", { class: "chip" + (opt.cols === n ? " on" : "") }, arNum(n)); b.onclick = function(){ opt.cols = n; [].forEach.call(nr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); }; nr.appendChild(b); });
+    body.appendChild(nr);
     /* اللون */
     body.appendChild(h("p", { class: "mut", style: "margin:8px 0 2px" }, "اللون:"));
     var cr = h("div", { class: "row", style: "flex-wrap:wrap" });
@@ -507,16 +513,25 @@
     cD.i.onchange = function(){ descIn.style.display = cD.i.checked ? "block" : "none"; };
     body.appendChild(cCount.l); body.appendChild(cG.l); body.appendChild(cGT.l); body.appendChild(cD.l); body.appendChild(descIn);
 
-    modal("لوحة: اختر الفئة والشكل والخيارات", body, [
-      { t: "أنشئ الصورة", pri: true, fn: function(){
-        opt.title = titIn.value.trim() || opt.title; opt.showCount = cCount.i.checked; opt.showGrades = cG.i.checked; opt.gradesTopOnly = cGT.i.checked; opt.showDesc = cD.i.checked; opt.desc = descIn.value.trim();
-        PREF.set("exBoardTpl", opt.tpl); PREF.set("exBoardTheme", opt.theme);
-        renderBoard(ex, opt);
-      } },
+    function apply(){ opt.title = titIn.value.trim() || opt.title; opt.showCount = cCount.i.checked; opt.showGrades = cG.i.checked; opt.gradesTopOnly = cGT.i.checked; opt.showDesc = cD.i.checked; opt.desc = descIn.value.trim();
+      PREF.set("exBoardTpl", opt.tpl); PREF.set("exBoardTheme", opt.theme); PREF.set("exBoardCols", opt.cols); }
+    modal("لوحة: اختر الفئة والشكل والصيغة", body, [
+      { t: "🖼️ صورة", pri: true, fn: function(){ apply(); renderBoard(ex, opt, "image"); } },
+      { t: "📄 PDF", fn: function(){ apply(); renderBoard(ex, opt, "pdf"); } },
+      { t: "📊 Excel", fn: function(){ apply(); renderBoard(ex, opt, "excel"); } },
       { t: "إلغاء" }
     ]);
   }
-  function renderBoard(ex, opt){
+  function renderBoard(ex, opt, fmt){
+    fmt = fmt || "image";
+    if (fmt === "excel"){
+      var lst = listOf(ex, opt.group);
+      var cols = ["#", "الاسم"]; var showG = opt.showGrades;
+      if (showG) cols.push("النتيجة");
+      var rows = lst.map(function(st, i){ var o = { "#": arNum(i + 1), "الاسم": st.name }; if (showG) o["النتيجة"] = st.pct != null ? (arNum(Math.round(st.pct)) + "%") : (st.scoreStr || ""); return o; });
+      exportTable("xlsx", opt.title, ex.title, cols, rows);
+      return;
+    }
     var S2 = ACHIEVE_THEMES[opt.theme] || ACHIEVE_THEMES["بنفسجي"];
     var list = listOf(ex, opt.group);
     var gentle = (opt.group === "followup" || opt.group === "notattempt" || opt.group === "inprogress" || opt.group === "support");
@@ -533,7 +548,7 @@
       inner = '<div style="display:flex;flex-direction:column;gap:8px">' + list.map(function(st, i){ return '<div style="background:#fff;border-radius:12px;padding:12px 14px;font-weight:700;color:' + S2.ink + ';font-size:19px;display:flex;align-items:center;gap:10px"><span style="background:' + S2.pri + ';color:#fff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;font-size:15px">' + arNum(i+1) + '</span>' + icon + ' ' + esc(st.name) + gradeOf(st) + '</div>'; }).join("") + '</div>';
     else if (opt.tpl === "cert")
       inner = '<div style="display:flex;flex-direction:column;gap:12px">' + list.map(function(st){ return '<div style="background:#fff;border:3px double ' + S2.pri + ';border-radius:16px;padding:16px;text-align:center"><div style="font-size:15px;color:' + S2.acc + '">شهادة تميّز</div><div style="font-size:24px;font-weight:800;color:' + S2.ink + ';margin:6px 0">' + esc(st.name) + '</div><div style="font-size:15px;color:' + S2.pri + '">' + esc(ex.title) + gradeOf(st) + '</div></div>'; }).join("") + '</div>';
-    else { var cols = opt.tpl === "grid" ? 3 : 2; inner = '<div style="display:grid;grid-template-columns:repeat(' + cols + ',1fr);gap:10px">' + list.map(function(st){ return '<div style="background:#fff;border:2px solid ' + S2.soft + ';border-radius:14px;padding:14px 8px;text-align:center;font-weight:800;color:' + S2.ink + ';min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;word-break:break-word;font-size:17px;line-height:1.4">' + icon + ' ' + esc(st.name) + (gradeOf(st) ? '<span style="font-size:14px;color:' + S2.acc + ';font-weight:700">' + esc(gradeOf(st).replace(/^ — /, "")) + '</span>' : '') + '</div>'; }).join("") + '</div>'; }
+    else { var cols = opt.tpl === "grid" ? (opt.cols || 3) : 2; inner = '<div style="display:grid;grid-template-columns:repeat(' + cols + ',1fr);gap:10px">' + list.map(function(st){ return '<div style="background:#fff;border:2px solid ' + S2.soft + ';border-radius:14px;padding:14px 8px;text-align:center;font-weight:800;color:' + S2.ink + ';min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;word-break:break-word;font-size:17px;line-height:1.4">' + icon + ' ' + esc(st.name) + (gradeOf(st) ? '<span style="font-size:14px;color:' + S2.acc + ';font-weight:700">' + esc(gradeOf(st).replace(/^ — /, "")) + '</span>' : '') + '</div>'; }).join("") + '</div>'; }
     var headEmoji = gentle ? "🌟" : "🏆";
     /* سطر العدّاد: عدد الفئة + نسبة المشاركة */
     var total = ex.students.length, doneN = groupsOf(ex).done.length, partPct = total ? Math.round(doneN / total * 100) : 0;
@@ -547,7 +562,9 @@
       inner +
       '<div style="text-align:center;font-size:18px;color:' + S2.acc + ';font-weight:bold;margin-top:18px">' + (gentle ? "ننتظركم، ونثق بكم 💪" : "بارك الله فيكم، وإلى مزيد من التميز 👏") + '</div>' +
       '<div style="background:' + S2.ink + ';color:#fff;border-radius:12px;padding:10px;text-align:center;font-size:15px;margin-top:14px">إعداد ' + esc(teacherName()) + '</div></div></body></html>';
-    htmlImage(html, safeFile(opt.title) + ".png", "اللوحة جاهزة");
+    if (fmt === "pdf"){ printPdf(html, opt.title); return; }
+    var W = opt.tpl === "grid" ? Math.min(1900, 1000 + (opt.cols || 3) * 220) : (opt.tpl === "list" ? 1200 : 1280);
+    htmlImage(html, safeFile(opt.title) + ".png", "اللوحة جاهزة", W);
   }
 
   /* ---------- شهادات تقدير فردية (دفعات، جودة عالية) ---------- */

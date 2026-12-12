@@ -530,8 +530,21 @@ class MainActivity : AppCompatActivity() {
                         main.postDelayed({
                             try {
                                 val h2 = minOf(16000, maxOf(hPx, (v.contentHeight * density).toInt() + 10))
-                                val bmp = Bitmap.createBitmap(widthPx, h2, Bitmap.Config.ARGB_8888)
-                                val c = Canvas(bmp); c.drawColor(Color.WHITE); v.draw(c)
+                                /* تصيير فائق الدقة: نرسم المحتوى بضعف المقياس ليخرج الخط حادّاً،
+                                   مع حدٍّ آمن للذاكرة (ميزانية بكسلات) حتى لا تتدهور الصور الطويلة */
+                                var scale = 2f
+                                val maxH = 16000f
+                                if (h2 * scale > maxH) scale = minOf(scale, maxH / h2)
+                                val budget = 26_000_000.0
+                                if (widthPx.toDouble() * h2 * scale * scale > budget)
+                                    scale = Math.sqrt(budget / (widthPx.toDouble() * h2)).toFloat()
+                                if (scale < 1f) scale = 1f
+                                val outW = maxOf(1, (widthPx * scale).toInt())
+                                val outH = maxOf(1, (h2 * scale).toInt())
+                                val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                                val c = Canvas(bmp); c.drawColor(Color.WHITE)
+                                if (scale != 1f) c.scale(scale, scale)
+                                v.draw(c)
                                 val out = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 100, out); bmp.recycle()
                                 root.removeView(v); v.destroy()
                                 cb(id, JSONObject().put("b64", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)).toString())
