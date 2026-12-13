@@ -875,8 +875,17 @@
     var pr = fld("اسم مدير المدرسة", "principal");
     var tg = fld("هدف نسبة الإكمال %", "adminTarget", "85", "number");
     var pin = fld("رمز حماية قسم المدير (فارغ = بلا حماية)", "adminPin", "", "number");
+    var cr = fld("سطر الإعداد في المخرجات (اتركه فارغاً لإخفائه)", "repCredit", PREF.get("repCredit", "إعداد: " + ((window.S && S.teacher) || "")));
+    body.appendChild(h("p", { class: "mut", style: "margin:8px 0 2px" }, "تنسيق أرقام الهاتف في الكشوف:"));
+    var pf = PREF.get("repPhoneFmt", "inline");
+    var pfRow = h("div", { class: "row" });
+    var pfInline = h("button", { class: "chip" + (pf === "inline" ? " on" : "") }, "بجانب بعضها ( / )");
+    var pfStack = h("button", { class: "chip" + (pf === "stacked" ? " on" : "") }, "سطر لكل رقم");
+    pfInline.onclick = function(){ pf = "inline"; pfInline.classList.add("on"); pfStack.classList.remove("on"); };
+    pfStack.onclick = function(){ pf = "stacked"; pfStack.classList.add("on"); pfInline.classList.remove("on"); };
+    pfRow.appendChild(pfInline); pfRow.appendChild(pfStack); body.appendChild(pfRow);
     modal("إعدادات المدير", body, [
-      { t: "حفظ", pri: true, fn: function(){ PREF.set("schoolName", sc.value.trim()); PREF.set("principal", pr.value.trim()); PREF.set("adminTarget", +tg.value || 85); PREF.set("adminPin", pin.value.trim()); toast("حُفظ"); } },
+      { t: "حفظ", pri: true, fn: function(){ PREF.set("schoolName", sc.value.trim()); PREF.set("principal", pr.value.trim()); PREF.set("adminTarget", +tg.value || 85); PREF.set("adminPin", pin.value.trim()); PREF.set("repCredit", cr.value.trim()); PREF.set("repPhoneFmt", pf); toast("حُفظ"); } },
       { t: "إلغاء" }
     ]);
   }
@@ -1073,7 +1082,7 @@
       title: "أتمّوا بعض الاختبارات — " + scopeLabel,
       sub: (MASTER.months && MASTER.months.length > 1 ? (MONTH_LABEL[activeMonth()] || "") + " • " : "") + arNum(list.length) + " طالباً في " + arNum(new Set(list.map(function(o){ return o.sec.label; })).size) + " شعبة",
       footer: schoolFooter(), note: "اضغط على رقم الجوال للاتصال",
-      cols: cols, rows: rows, telCol: "أرقام الجوال", perPage: 24, accent: "#1f3a63", accent2: "#39507a",
+      cols: cols, rows: rows, telCol: "أرقام الجوال", perPage: 24, accent: "#5A2E86", groupCol: sec0 ? null : "الشعبة",
       fileBase: "أتمّوا_بعض_" + scopeLabel,
       waNumber: waN || null,
       waText: "الطلاب الذين بقيت لهم اختبارات في " + scopeLabel + ":\n" + list.map(function(o){ return "• " + o.s.name + " — ناقص: " + o.miss + " — " + phoneStr(o.s); }).join("\n") + "\n\n" + (schoolName() || "")
@@ -1098,7 +1107,7 @@
       title: "حالة تقدّم الطلاب — " + (schoolName() || "المدرسة"),
       sub: (MASTER.months && MASTER.months.length > 1 ? (MONTH_LABEL[activeMonth()] || "") + " • " : "") + arNum(rows.length) + " طالباً",
       footer: schoolFooter().replace(" • اضغط على رقم الجوال للاتصال", ""),
-      cols: cols, rows: rows, perPage: 22, accent: "#2a2970", accent2: "#3f3d9e",
+      cols: cols, rows: rows, perPage: 22, accent: "#0C5847", groupCol: "الشعبة",
       rowColor: function(r){ return r.__st === "all" ? "green" : r.__st === "some" ? "yellow" : "red"; },
       legend: [["green", "أتمّ الجميع"], ["yellow", "أتمّ بعض"], ["red", "لم يحاول"]],
       fileBase: "حالة_التقدم"

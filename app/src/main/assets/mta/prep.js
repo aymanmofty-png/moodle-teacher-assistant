@@ -128,35 +128,59 @@
     btns.push({ t: "إغلاق" });
     modal(cfg.title || "تصدير ومشاركة", h("div", null, '<p class="mut">' + esc(cfg.hint || "اختر الصيغة: الصور مقسّمة صفحات A4 حادّة، وPDF نصّ متجهي قابل للنسخ والاتصال باللمس.") + '</p>'), btns);
   };
-  /* بناء خلية/صفّ موحّد مع رابط اتصال باللمس (يعمل في PDF) */
+  /* ===== الهوية الفاخرة للمخرجات ===== */
+  MTAX.GOLD = "#C9A24A";
+  function crestSvg(sz){ return '<svg width="' + sz + '" height="' + sz + '" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="none" stroke="#C9A24A" stroke-width="1.5"/><path d="M30 14 l4 9 h10 l-8 6 l3 10 l-9 -6 l-9 6 l3 -10 l-8 -6 h10 z" fill="#C9A24A"/></svg>'; }
+  function schoolNm(){ try { return (window.S && S.prefs && S.prefs.schoolName) || PREF.get("schoolName", "") || ""; } catch(e){ return ""; } }
+  function phoneFmt(){ return PREF.get("repPhoneFmt", "inline"); }
+  function repCredit(){ var c = PREF.get("repCredit", null); if (c === null || c === undefined) return "إعداد: " + teacherName(); return c; }
+  var REP_PAL = [["#EAF0FB","#1F3A63","#2E5F9E"],["#E6F5EF","#0F6E56","#1D9E75"],["#F3EAF9","#5A2E86","#8A4BB5"],["#FBF0E2","#8A4B12","#C97C2A"],["#FBEAF0","#A3335A","#D4537E"],["#EAF6EA","#2C6E2C","#4F9A4F"],["#FCF0E8","#A3471F","#D8673A"],["#E8F4F6","#1F6E7A","#2FA0B0"]];
+  function repSecColor(k){ var h = 0; k = String(k); for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) % REP_PAL.length; return REP_PAL[h]; }
+  function splitPhones(v){ return String(v).split(/\s*[\/،,]\s*/).filter(Boolean); }
   function rptCell(v, telCol, col){
     if (telCol && col === telCol && v && v !== "—"){
-      var first = String(v).split(/[\/،,]/)[0].replace(/\s/g, "");
-      return '<a href="tel:' + esc(first) + '" style="color:#0a58ca;text-decoration:none;font-weight:700">' + esc(v) + '</a>';
+      var ps = splitPhones(v);
+      function link(p){ return '<a href="tel:' + esc(p.replace(/\s/g, "")) + '" style="color:#1669c0;text-decoration:none;font-weight:700">' + esc(p) + '</a>'; }
+      if (phoneFmt() === "stacked") return ps.map(function(p){ return '<div style="line-height:1.55">' + link(p) + '</div>'; }).join('');
+      return ps.map(link).join(' <span style="color:' + MTAX.GOLD + '">/</span> ');
     }
     return esc(v);
   }
-  function rptTable(cols, rows, rowColor, telCol, accent){
-    var thead = '<tr style="background:' + accent + ';color:#fff">' + cols.map(function(c){ return '<th style="padding:9px 6px;font-size:12.5px;border:1px solid rgba(255,255,255,.3);white-space:nowrap">' + esc(c) + '</th>'; }).join('') + '</tr>';
-    var tbody = rows.map(function(r){ var bg = rowColor ? (ROWBG[rowColor(r)] || '') : ''; return '<tr style="background:' + (bg || '#fff') + ';page-break-inside:avoid">' + cols.map(function(c){ return '<td style="padding:6px;font-size:12px;border:1px solid #d7dde6;text-align:center">' + rptCell(r[c], telCol, c) + '</td>'; }).join('') + '</tr>'; }).join('');
+  function rptTable(cols, rows, rowColor, telCol, accent, groupCol){
+    var disp = groupCol ? cols.filter(function(c){ return c !== groupCol; }) : cols;
+    var thead = '<tr style="background:' + accent + ';color:#fff">' + disp.map(function(c){ return '<th style="padding:8px 6px;font-size:12px;white-space:nowrap">' + esc(c) + '</th>'; }).join('') + '</tr>';
+    var tbody = '', curr = null;
+    rows.forEach(function(r){
+      if (groupCol){ var g = r[groupCol]; if (g !== curr){ curr = g; var pal = repSecColor(g); tbody += '<tr><td colspan="' + disp.length + '" style="padding:7px 12px;background:' + pal[0] + ';border-right:5px solid ' + pal[2] + ';font-weight:800;color:' + pal[1] + ';font-size:12.5px">' + esc(g) + '</td></tr>'; } }
+      var bg = rowColor ? (ROWBG[rowColor(r)] || '') : '';
+      var bar = groupCol ? repSecColor(r[groupCol])[2] : '';
+      tbody += '<tr style="background:' + (bg || '#fff') + ';page-break-inside:avoid">' + disp.map(function(c, ci){ var brd = (groupCol && ci === 0) ? ';border-right:5px solid ' + bar : ''; return '<td style="padding:6px;font-size:12px;border-bottom:1px solid #dbe1e8;text-align:center' + brd + '">' + rptCell(r[c], telCol, c) + '</td>'; }).join('') + '</tr>';
+    });
     return '<table style="width:100%;border-collapse:collapse;background:#fff">' + thead + tbody + '</table>';
   }
   function rptHead(cfg, accent){
-    return '<div style="background:linear-gradient(135deg,' + accent + ',' + (cfg.accent2 || accent) + ');color:#fff;padding:16px 18px"><div style="font-size:22px;font-weight:800">' + esc(cfg.title) + '</div>' + (cfg.sub ? '<div style="font-size:13px;opacity:.92;margin-top:3px">' + esc(cfg.sub) + '</div>' : '') + (cfg.note ? '<div style="font-size:12.5px;opacity:.9;margin-top:4px">' + esc(cfg.note) + '</div>' : '') + '</div>';
+    var school = schoolNm();
+    return '<div style="background:' + accent + ';padding:15px 18px;display:flex;align-items:center;gap:13px"><div>' + crestSvg(48) + '</div><div style="flex:1;text-align:right">' +
+      '<div style="font-size:20px;font-weight:800;color:#fff">' + esc(cfg.title) + '</div>' +
+      (school ? '<div style="font-size:12px;color:#d6e2ee;margin-top:3px">' + esc(school) + '</div>' : '') +
+      (cfg.sub ? '<div style="font-size:11.5px;color:' + MTAX.GOLD + ';font-weight:700;margin-top:3px">' + esc(cfg.sub) + '</div>' : '') +
+      (cfg.note ? '<div style="font-size:11.5px;color:#d6e2ee;margin-top:2px">' + esc(cfg.note) + '</div>' : '') +
+      '</div></div><div style="height:4px;background:' + MTAX.GOLD + '"></div>';
   }
+  function rptCreditLine(){ var c = repCredit(); return c ? '<div style="text-align:center;color:#9aa6ad;font-size:11px;padding:8px 2px">' + esc(c) + '</div>' : ''; }
   /* HTML كامل (كل الصفوف) — للـPDF المتجهي، يقسّمه محرّك الطباعة تلقائياً */
   MTAX.reportFullHtml = function(cfg){
     var accent = cfg.accent || "#1f3a63";
-    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '<style>@page{size:A4;margin:10mm}body{margin:0}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body><div dir="rtl" style="font-family:Tahoma,Arial;color:#1f1d3a">' + rptHead(cfg, accent) + '<div style="padding:12px 2px">' + rptTable(cfg.cols, cfg.rows, cfg.rowColor, cfg.telCol, accent) + (cfg.footer ? '<div style="text-align:center;color:#667;font-size:12px;margin-top:10px">' + esc(cfg.footer) + '</div>' : '') + '</div></div></body></html>';
+    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '<style>@page{size:A4;margin:10mm}body{margin:0}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body><div dir="rtl" style="font-family:Tahoma,Arial;color:#1f1d3a"><div style="border:1px solid #e2e7ec;border-radius:6px;overflow:hidden">' + rptHead(cfg, accent) + '<div style="padding:12px 10px">' + rptTable(cfg.cols, cfg.rows, cfg.rowColor, cfg.telCol, accent, cfg.groupCol) + (cfg.footer ? '<div style="text-align:center;color:#667;font-size:11.5px;margin-top:10px">' + esc(cfg.footer) + '</div>' : '') + rptCreditLine() + '</div></div></div></body></html>';
   };
   /* مصفوفة صفحات A4 منفصلة — للصور الحادّة (كل صفحة صغيرة لا تتبكسل) */
   MTAX.a4Pages = function(cfg){
-    var accent = cfg.accent || "#1f3a63", soft = cfg.soft || "#f3f6fb", per = cfg.perPage || 24;
+    var accent = cfg.accent || "#1f3a63", soft = cfg.soft || "#f6f8fb", per = cfg.perPage || 24;
     var rows = cfg.rows, n = Math.max(1, Math.ceil(rows.length / per)), pages = [];
     for (var p = 0; p < n; p++){
       var slice = rows.slice(p * per, (p + 1) * per);
-      var foot = '<div style="display:flex;justify-content:space-between;color:#667;font-size:11px;padding:9px 6px"><span>' + esc(cfg.footer || "") + '</span><span>صفحة ' + arNum(p + 1) + ' من ' + arNum(n) + '</span></div>';
-      pages.push('<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '</head><body style="margin:0"><div dir="rtl" style="font-family:Tahoma,Arial;background:' + soft + ';width:100%;box-sizing:border-box">' + rptHead(cfg, accent) + '<div style="padding:12px 12px">' + rptTable(cfg.cols, slice, cfg.rowColor, cfg.telCol, accent) + '</div>' + foot + '</div></body></html>');
+      var foot = '<div style="display:flex;justify-content:space-between;color:#9aa6ad;font-size:11px;padding:9px 8px"><span>' + esc(cfg.footer || repCredit() || "") + '</span><span>صفحة ' + arNum(p + 1) + ' من ' + arNum(n) + '</span></div>';
+      pages.push('<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '</head><body style="margin:0"><div dir="rtl" style="font-family:Tahoma,Arial;background:' + soft + ';width:100%;box-sizing:border-box">' + rptHead(cfg, accent) + '<div style="padding:12px 12px">' + rptTable(cfg.cols, slice, cfg.rowColor, cfg.telCol, accent, cfg.groupCol) + '</div>' + foot + '</div></body></html>');
     }
     return pages;
   };
@@ -651,7 +675,7 @@
       (opt.showDesc && opt.desc ? '<div style="background:#fff;border-radius:12px;padding:12px;text-align:center;font-size:17px;color:' + S2.ink + ';margin-bottom:14px">' + esc(opt.desc) + '</div>' : '') +
       inner +
       '<div style="text-align:center;font-size:18px;color:' + S2.acc + ';font-weight:bold;margin-top:18px">' + (gentle ? "ننتظركم، ونثق بكم 💪" : "بارك الله فيكم، وإلى مزيد من التميز 👏") + '</div>' +
-      '<div style="background:' + S2.ink + ';color:#fff;border-radius:12px;padding:10px;text-align:center;font-size:15px;margin-top:14px">إعداد ' + esc(teacherName()) + '</div></div></body></html>';
+      (repCredit() ? '<div style="background:' + S2.ink + ';color:#fff;border-radius:12px;padding:10px;text-align:center;font-size:15px;margin-top:14px">' + esc(repCredit()) + '</div>' : '') + '</div></body></html>';
     if (fmt === "pdf"){ printPdf(html, opt.title); return; }
     var W = opt.tpl === "grid" ? Math.min(1900, 1000 + (opt.cols || 3) * 220) : (opt.tpl === "list" ? 1200 : 1280);
     htmlImage(html, safeFile(opt.title) + ".png", "اللوحة جاهزة", W);
@@ -711,7 +735,7 @@
       '<div style="background:#fff;border:2px solid ' + S2.soft + ';border-radius:18px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.07)">' +
       '<div style="background:' + S2.pri + ';color:#fff;padding:18px;text-align:center"><div style="font-size:22px;font-weight:800">تقرير وليّ الأمر</div><div style="font-size:15px;opacity:.92;margin-top:4px">' + esc(ex.title) + (ex.section ? ' — ' + esc(ex.section) : '') + '</div></div>' +
       '<div style="padding:20px;color:' + S2.ink + ';font-size:19px;line-height:2.1">' + rows + '</div>' +
-      '<div style="background:' + S2.ink + ';color:#fff;padding:12px;text-align:center;font-size:14px">إعداد ' + esc(teacherName()) + ' • ' + esc(new Date().toLocaleDateString("ar")) + '</div>' +
+      (repCredit() ? '<div style="background:' + S2.ink + ';color:#fff;padding:12px;text-align:center;font-size:14px">' + esc(repCredit()) + ' • ' + esc(new Date().toLocaleDateString("ar")) + '</div>' : '') +
       '</div></div></body></html>';
   }
   function renderParent(ex, st, note){
