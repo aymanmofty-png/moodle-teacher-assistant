@@ -1312,6 +1312,7 @@
       { t: "إلغاء" }
     ]);
   }
+  try { SCREENS.__teacherLogin = teacherLogin; } catch(e){}
 
   /* مركز المزامنة (المدير): استقبال تعديلات المعلمين والموافقة */
   function syncCenter(){
