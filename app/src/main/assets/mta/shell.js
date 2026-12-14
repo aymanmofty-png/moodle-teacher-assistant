@@ -26,6 +26,11 @@
     "#navBar button.on .pill{background:#E1F5EE}",
     "#navBar button .pill{padding:3px 14px;border-radius:13px}",
     "html[data-theme=dark] #navBar{background:#1f1e3c;border-top-color:#302e55}",
+    ".top{display:block!important}",
+    ".top .hdctl{display:flex;align-items:center;justify-content:space-between;gap:8px}",
+    ".top .hdbrand{display:flex;align-items:center;gap:6px;margin-bottom:7px}",
+    ".top .hdbrand .snm{font-size:11.5px;color:#fff;font-weight:600;opacity:.95}",
+    "#main .tiles .tile:last-child:nth-child(odd){grid-column:1/-1}",
     ".ov{position:fixed;inset:0;z-index:200;background:#F2F4F7;overflow:auto;display:flex;flex-direction:column}",
     "html[data-theme=dark] .ov{background:#14132a}"
   ].join("\n");
@@ -63,6 +68,7 @@
   }
   var TABOF = { dash: "dash", repTab: "repTab", admin: "repTab", msgTab: "msgTab", excall: "msgTab", myschool: "myschool", classes: "myschool", studentdb: "myschool" };
   function updateNav(){
+    try { enhanceHeader(); } catch(e){}
     var nav = document.getElementById("navBar"); if (!nav) return;
     var cur = (window.CUR && window.CUR.s) || "";
     var active = TABOF[cur] || "";
@@ -127,6 +133,53 @@
     m.appendChild(h("div", { class: "card" }, '<p class="mut">لا توجد بيانات طلاب بعد.</p>'));
   };
   function applyRoleAttr(){ try { document.documentElement.setAttribute("data-role", role() || ""); } catch(e){} }
+
+  /* ترويسة الشعار الموحّدة */
+  var CREST = '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="#C9A24A" d="M12 2l2.5 6.5L21 9l-5 4.5L17.5 21 12 17l-5.5 4L8 13.5 3 9l6.5-.5z"/></svg>';
+  function enhanceHeader(){
+    var top = document.querySelector(".top"); if (!top || top.getAttribute("data-enh")) { updateBrand(); return; }
+    top.setAttribute("data-enh", "1");
+    var ctl = document.createElement("div"); ctl.className = "hdctl";
+    while (top.firstChild) ctl.appendChild(top.firstChild);
+    var brand = document.createElement("div"); brand.className = "hdbrand";
+    brand.innerHTML = CREST + '<span class="snm"></span>';
+    top.appendChild(brand); top.appendChild(ctl);
+    updateBrand();
+  }
+  function updateBrand(){ var e = document.querySelector(".top .snm"); if (!e) return; var nm = pget("schoolName", ""); e.textContent = nm || "مساعد المعلّم"; }
+
+  /* إعدادات المعلّم: المدرسة · المادة · صيغة الأرقام · سطر الاعتماد */
+  var origSettings = SCREENS.settings;
+  SCREENS.settings = function(first){
+    origSettings(first);
+    if (first) return;
+    var m = $("main");
+    var c = h("div", { class: "card" }, '<h2>المدرسة والمخرجات</h2>');
+    c.appendChild(h("div", { class: "lbl", style: "font-size:12px;color:#1F3A63;font-weight:700;margin:2px 0 6px" }, "اسم المدرسة (يظهر في الترويسة والمخرجات)"));
+    var sch = h("input", { value: pget("schoolName", ""), placeholder: "مثال: مدرسة الأقصى الابتدائية", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px" });
+    sch.oninput = function(){ pset("schoolName", sch.value.trim()); updateBrand(); };
+    c.appendChild(sch);
+    var subs = []; try { subs = (window.MTAX && MTAX.subjects && MTAX.subjects()) || []; } catch(e){}
+    if (subs.length){
+      c.appendChild(h("div", { class: "lbl", style: "font-size:12px;color:#1F3A63;font-weight:700;margin:2px 0 6px" }, "مادتي"));
+      var sub = h("select", { style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px" });
+      sub.appendChild(h("option", { value: "" }, "كل المواد"));
+      subs.forEach(function(x){ sub.appendChild(h("option", { value: x }, x)); });
+      sub.value = pget("teacherSubject", ""); sub.onchange = function(){ pset("teacherSubject", sub.value); };
+      c.appendChild(sub);
+    }
+    c.appendChild(h("div", { class: "lbl", style: "font-size:12px;color:#1F3A63;font-weight:700;margin:2px 0 6px" }, "صيغة أرقام الهاتف في المخرجات"));
+    var fmt = pget("repPhoneFmt", "inline");
+    var chips = h("div", { style: "display:flex;gap:8px;margin-bottom:10px" });
+    function chip(val, label){ var b = h("button", { class: "chip" + (fmt === val ? " on" : ""), style: "border-radius:18px;padding:7px 13px;font-family:inherit;font-weight:600;border:1px solid #e0e5ec;background:" + (fmt === val ? "#0F6E56" : "#EEF1F5") + ";color:" + (fmt === val ? "#fff" : "#334") }, label); b.onclick = function(){ fmt = val; pset("repPhoneFmt", val); [].forEach.call(chips.children, function(x){ x.style.background = "#EEF1F5"; x.style.color = "#334"; }); b.style.background = "#0F6E56"; b.style.color = "#fff"; }; return b; }
+    chips.appendChild(chip("inline", "متجاورة بفاصل /")); chips.appendChild(chip("stacked", "كلٌّ في سطر"));
+    c.appendChild(chips);
+    c.appendChild(h("div", { class: "lbl", style: "font-size:12px;color:#1F3A63;font-weight:700;margin:2px 0 6px" }, "سطر اعتماد إضافي في المخرجات (اختياري)"));
+    var cr = h("input", { value: pget("repCredit", ""), placeholder: "اتركه فارغاً — ويظهر مربّي الشعبة تلقائياً", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:10px" });
+    cr.oninput = function(){ pset("repCredit", cr.value); };
+    c.appendChild(cr);
+    m.appendChild(c);
+  };
 
   /* ---------- بوابة التفعيل ---------- */
   function masterKey(){ return pget("devMaster", "mofty2026"); }

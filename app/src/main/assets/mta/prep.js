@@ -146,14 +146,15 @@
     }
     return esc(v);
   }
-  function rptTable(cols, rows, rowColor, telCol, accent, groupCol){
+  function rptTable(cols, rows, rowColor, telCol, accent, groupCol, groupColors){
+    function gpal(g){ return (groupColors && groupColors[g]) || repSecColor(g); }
     var disp = groupCol ? cols.filter(function(c){ return c !== groupCol; }) : cols;
     var thead = '<tr style="background:' + accent + ';color:#fff">' + disp.map(function(c){ return '<th style="padding:8px 6px;font-size:12px;white-space:nowrap">' + esc(c) + '</th>'; }).join('') + '</tr>';
     var tbody = '', curr = null;
     rows.forEach(function(r){
-      if (groupCol){ var g = r[groupCol]; if (g !== curr){ curr = g; var pal = repSecColor(g); tbody += '<tr><td colspan="' + disp.length + '" style="padding:7px 12px;background:' + pal[0] + ';border-right:5px solid ' + pal[2] + ';font-weight:800;color:' + pal[1] + ';font-size:12.5px">' + esc(g) + '</td></tr>'; } }
+      if (groupCol){ var g = r[groupCol]; if (g !== curr){ curr = g; var pal = gpal(g); tbody += '<tr><td colspan="' + disp.length + '" style="padding:7px 12px;background:' + pal[0] + ';border-right:5px solid ' + pal[2] + ';font-weight:800;color:' + pal[1] + ';font-size:12.5px">' + esc(g) + '</td></tr>'; } }
       var bg = rowColor ? (ROWBG[rowColor(r)] || '') : '';
-      var bar = groupCol ? repSecColor(r[groupCol])[2] : '';
+      var bar = groupCol ? gpal(r[groupCol])[2] : '';
       tbody += '<tr style="background:' + (bg || '#fff') + ';page-break-inside:avoid">' + disp.map(function(c, ci){ var brd = (groupCol && ci === 0) ? ';border-right:5px solid ' + bar : ''; return '<td style="padding:6px;font-size:12px;border-bottom:1px solid #dbe1e8;text-align:center' + brd + '">' + rptCell(r[c], telCol, c) + '</td>'; }).join('') + '</tr>';
     });
     return '<table style="width:100%;border-collapse:collapse;background:#fff">' + thead + tbody + '</table>';
@@ -171,7 +172,7 @@
   /* HTML كامل (كل الصفوف) — للـPDF المتجهي، يقسّمه محرّك الطباعة تلقائياً */
   MTAX.reportFullHtml = function(cfg){
     var accent = cfg.accent || "#1f3a63";
-    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '<style>@page{size:A4;margin:10mm}body{margin:0}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body><div dir="rtl" style="font-family:Tahoma,Arial;color:#1f1d3a"><div style="border:1px solid #e2e7ec;border-radius:6px;overflow:hidden">' + rptHead(cfg, accent) + '<div style="padding:12px 10px">' + rptTable(cfg.cols, cfg.rows, cfg.rowColor, cfg.telCol, accent, cfg.groupCol) + (cfg.footer ? '<div style="text-align:center;color:#667;font-size:11.5px;margin-top:10px">' + esc(cfg.footer) + '</div>' : '') + rptCreditLine() + '</div></div></div></body></html>';
+    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '<style>@page{size:A4;margin:10mm}body{margin:0}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body><div dir="rtl" style="font-family:Tahoma,Arial;color:#1f1d3a"><div style="border:1px solid #e2e7ec;border-radius:6px;overflow:hidden">' + rptHead(cfg, accent) + '<div style="padding:12px 10px">' + rptTable(cfg.cols, cfg.rows, cfg.rowColor, cfg.telCol, accent, cfg.groupCol, cfg.groupColors) + (cfg.footer ? '<div style="text-align:center;color:#667;font-size:11.5px;margin-top:10px">' + esc(cfg.footer) + '</div>' : '') + rptCreditLine() + '</div></div></div></body></html>';
   };
   /* مصفوفة صفحات A4 منفصلة — للصور الحادّة (كل صفحة صغيرة لا تتبكسل) */
   MTAX.a4Pages = function(cfg){
@@ -180,7 +181,7 @@
     for (var p = 0; p < n; p++){
       var slice = rows.slice(p * per, (p + 1) * per);
       var foot = '<div style="display:flex;justify-content:space-between;color:#9aa6ad;font-size:11px;padding:9px 8px"><span>' + esc(cfg.footer || repCredit() || "") + '</span><span>صفحة ' + arNum(p + 1) + ' من ' + arNum(n) + '</span></div>';
-      pages.push('<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '</head><body style="margin:0"><div dir="rtl" style="font-family:Tahoma,Arial;background:' + soft + ';width:100%;box-sizing:border-box">' + rptHead(cfg, accent) + '<div style="padding:12px 12px">' + rptTable(cfg.cols, slice, cfg.rowColor, cfg.telCol, accent, cfg.groupCol) + '</div>' + foot + '</div></body></html>');
+      pages.push('<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '</head><body style="margin:0"><div dir="rtl" style="font-family:Tahoma,Arial;background:' + soft + ';width:100%;box-sizing:border-box">' + rptHead(cfg, accent) + '<div style="padding:12px 12px">' + rptTable(cfg.cols, slice, cfg.rowColor, cfg.telCol, accent, cfg.groupCol, cfg.groupColors) + '</div>' + foot + '</div></body></html>');
     }
     return pages;
   };

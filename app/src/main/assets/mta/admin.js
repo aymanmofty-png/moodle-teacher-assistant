@@ -723,8 +723,10 @@
     order.forEach(function(g){ sec.students.filter(function(s){ return s.status === g[1]; }).forEach(function(s){
       rows.push({ "الفئة": g[0], "الاسم": s.name, "الحالة": g[0], "المواد الناقصة": (s.status === "some" ? (missSubs(s).join("، ") || "—") : (s.status === "none" ? "الكل" : "—")), "الجوال": phoneStr(s) }); }); });
     if (!rows.length){ toast("لا بيانات"); return; }
-    MTAX.reportExport({ title: "كشف حالة التقدم", sub: catSub(sec), fileBase: safeFile("كشف_التقدم_" + sec.label), cols: ["الفئة", "الاسم", "الحالة", "المواد الناقصة", "الجوال"], rows: rows, telCol: "الجوال", groupCol: "الفئة", accent: "#0F6E56", footer: credFooter(sec) });
+    var GC = { "لم يحاولوا نهائياً": ["#FBE9EF", "#b0375e", "#b0375e"], "أتمّوا بعض المواد": ["#F7EFD9", "#9a6a00", "#C9A24A"], "أكملوا جميع المواد": ["#E3F4EE", "#0F6E56", "#0F6E56"] };
+    MTAX.reportExport({ title: "كشف حالة التقدم", sub: catSub(sec), fileBase: safeFile("كشف_التقدم_" + sec.label), cols: ["الفئة", "الاسم", "الحالة", "المواد الناقصة", "الجوال"], rows: rows, telCol: "الجوال", groupCol: "الفئة", groupColors: GC, accent: "#0F6E56", footer: credFooter(sec) });
   }
+  MTAX.subjects = teacherSubjects;
   function certsFor(sec, kind){
     var S2 = ACHIEVE_THEMES[PREF.get("repTheme", "أخضر")] || ACHIEVE_THEMES["أخضر"];
     var arr = sec.students.filter(function(s){ return s.status === (kind === "all" ? "all" : "some"); });
