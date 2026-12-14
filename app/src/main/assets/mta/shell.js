@@ -39,10 +39,10 @@
   /* ---------- أيقونات ---------- */
   function ic(name){
     var m = {
-      home:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>',
-      chart:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V9M12 20V4M19 20v-7"/></svg>',
-      msg:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-4 3z"/></svg>',
-      school:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 4l9 5-9 5-9-5z"/><path d="M6 11v5c0 1 3 3 6 3s6-2 6-3v-5"/></svg>',
+      home:'<svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor"><path d="M11.3 3.3a1 1 0 0 1 1.4 0l7.9 7.2A1 1 0 0 1 20 12h-1v7a1 1 0 0 1-1 1h-4v-6h-4v6H6a1 1 0 0 1-1-1v-7H4a1 1 0 0 1-.6-1.5z"/></svg>',
+      chart:'<svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor"><rect x="4" y="11" width="4" height="9" rx="1.2"/><rect x="10" y="4" width="4" height="16" rx="1.2"/><rect x="16" y="14" width="4" height="6" rx="1.2"/></svg>',
+      msg:'<svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor"><path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-4 3.3A.6.6 0 0 1 4 20.8V5a1 1 0 0 1 1-1z"/></svg>',
+      school:'<svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor"><path d="M12 3.2 1.6 8.4a.6.6 0 0 0 0 1.1L4 10.7v4.6c0 .5.3.9.7 1.2C6.2 17.4 9 18.5 12 18.5s5.8-1.1 7.3-2c.4-.3.7-.7.7-1.2v-4.6l2-1v5.3a1 1 0 1 0 2 0V9.4a.6.6 0 0 0-.3-.9z"/></svg>',
       lock:'<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#5DCAA5" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
     };
     return m[name] || "";

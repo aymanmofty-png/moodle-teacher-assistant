@@ -729,19 +729,43 @@
   MTAX.subjects = teacherSubjects;
   function certsFor(sec, kind){
     var S2 = ACHIEVE_THEMES[PREF.get("repTheme", "أخضر")] || ACHIEVE_THEMES["أخضر"];
-    var arr = sec.students.filter(function(s){ return s.status === (kind === "all" ? "all" : "some"); });
+    var stat = kind === "all" ? "all" : kind === "some" ? "some" : "none";
+    var arr = sec.students.filter(function(s){ return s.status === stat; });
     if (!arr.length){ toast("لا طلاب في هذه الفئة"); return; }
-    var heading = kind === "all" ? "شهادة تقدير" : "شهادة تشجيع", sj = teacherSubject();
+    var sj = teacherSubject();
+    var H = kind === "all" ? "شهادة تقدير" : kind === "some" ? "شهادة تشجيع" : "بطاقة تحفيز";
+    var BADGE = kind === "none" ? "✦" : "🎓";
     MTAX.batchSizeDialog(function(bs){
-      MTAX.batch({ list: arr, batch: bs, width: 1200, title: heading,
-        htmlOf: function(s){ var body = kind === "all"
-            ? 'تقديراً لإنجازه <b>جميع الاختبارات</b>' + (sj ? ' في مادة ' + esc(sj) : '') + ' بتفوّقٍ والتزام، سائلين له دوام التميّز.'
-            : 'تقديراً لإنجازه <b>عدداً من الاختبارات</b>، ونتطلّع إلى إكماله بقيّة المواد، فالخطوة الأولى بداية التميّز.' + (missSubs(s).length ? '<div style="margin-top:12px;background:' + S2.soft + ';border-radius:12px;padding:8px 16px;font-size:15px;display:inline-block"><b>المواد المتبقّية:</b> ' + esc(missSubs(s).join("، ")) + '</div>' : '');
-          return MTAX.certHtml({ S2: S2, badge: "🎓", heading: heading, sub: "تُمنح للطالب", name: s.name, body: body, sign: "معلّم المادة: " + teacherName(), signRole: "مربّي الشعبة: " + (murabbiOf(sec) || "—"), date: new Date().toLocaleDateString("ar") });
+      MTAX.batch({ list: arr, batch: bs, width: 1200, title: H,
+        htmlOf: function(s){
+          var body;
+          if (kind === "all") body = 'تقديراً لإنجازه <b>جميع الاختبارات</b>' + (sj ? ' في مادة ' + esc(sj) : '') + ' بتفوّقٍ والتزام، سائلين له دوام التميّز والنجاح.';
+          else if (kind === "some") body = 'تقديراً لإنجازه <b>عدداً من الاختبارات</b>، ونتطلّع إلى إكماله بقيّة المواد، فالخطوة الأولى بداية التميّز.' + (missSubs(s).length ? '<div style="margin-top:12px;background:' + S2.soft + ';border-radius:12px;padding:8px 16px;font-size:15px;display:inline-block"><b>المواد المتبقّية:</b> ' + esc(missSubs(s).join("، ")) + '</div>' : '');
+          else body = '<b>نحن بانتظارك طالبنا النجيب…</b><br>ما زالت الفرصة متاحة، ومقعدك محفوظٌ بيننا، ونحن على ثقة بقدرتك على التميّز. نتطلّع لرؤية اسمك بين المتألّقين.';
+          return MTAX.certHtml({ S2: S2, badge: BADGE, heading: H, sub: kind === "none" ? "إلى طالبنا العزيز" : "تُمنح للطالب", name: s.name, body: body, sign: "معلّم المادة: " + MTAX.teacherName(), signRole: "مربّي الشعبة: " + (murabbiOf(sec) || "—"), date: new Date().toLocaleDateString("ar") });
         },
-        nameOf: function(s){ return safeFile(heading + "_" + s.name) + ".png"; }, shareTitleOf: function(s){ return heading + " — " + s.name; } });
+        nameOf: function(s){ return safeFile(H + "_" + s.name) + ".png"; }, shareTitleOf: function(s){ return H + " — " + s.name; } });
     });
   }
+  var CIC = {
+    chart: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#0F6E56"><rect x="3" y="10" width="4" height="10" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>',
+    check: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#0F6E56"><path d="M9 16.2l-3.5-3.5L4 14.2l5 5 11-11-1.5-1.5z"/></svg>',
+    checkd: '<svg width="24" height="22" viewBox="0 0 26 24" fill="#0b5a43"><path d="M7 15.2l-3-3L2.5 13.7l4.5 4.5 9-9-1.5-1.5z"/><path d="M13.5 15.2l-1.4-1.4 1.5-1.5 1.4 1.4 6.5-6.5L23 8.7z"/></svg>',
+    half: '<svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#C9A24A" stroke-width="2.4"/><path d="M12 3a9 9 0 0 1 0 18z" fill="#C9A24A"/></svg>',
+    warn: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#b0375e"><path d="M12 2L1 21h22z"/><rect x="11" y="9" width="2" height="6" fill="#fff"/><rect x="11" y="16.5" width="2" height="2" fill="#fff"/></svg>',
+    cap: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#9c7a1e"><path d="M12 3L1 9l11 5 9-4.09V17h2V8z"/><path d="M5 13v3l7 3 7-3v-3l-7 3z"/></svg>',
+    star: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#0F6E56"><path d="M12 2l2.9 6.9L22 9.3l-5.5 4.6L18.2 22 12 18l-6.2 4 1.7-8.1L2 9.3l7.1-.4z"/></svg>',
+    starG: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#C9A24A"><path d="M12 2l2.9 6.9L22 9.3l-5.5 4.6L18.2 22 12 18l-6.2 4 1.7-8.1L2 9.3l7.1-.4z"/></svg>',
+    image: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#1F3A63"><path d="M4 5h16v14H4zm2 2v7l4-4 3 3 3-3 2 2V7z"/><circle cx="9" cy="10" r="1.6"/></svg>'
+  };
+  function catCard(host, color, bg, icon, title, sub, fn){
+    var ic = h("span", { style: "width:42px;height:42px;border-radius:12px;background:" + bg + ";display:flex;align-items:center;justify-content:center;flex-shrink:0" }); ic.innerHTML = icon;
+    var tx = h("span", { style: "flex:1;min-width:0" }); tx.appendChild(h("b", { style: "display:block;font-size:14.5px;color:var(--ink,#1b2733)" }, title)); if (sub) tx.appendChild(h("small", { style: "color:var(--mut,#7b8691);font-size:12px" }, sub));
+    var ch = h("span", { style: "color:#c3ccd5;font-size:22px;font-weight:800" }, "‹");
+    var row = h("button", { style: "display:flex;align-items:center;gap:12px;width:100%;text-align:right;background:var(--card,#fff);border:1px solid var(--line,#eef1f5);border-right:5px solid " + color + ";border-radius:14px;padding:12px;margin-bottom:10px;font-family:inherit;box-shadow:0 2px 8px rgba(20,30,45,.05)" });
+    row.appendChild(ic); row.appendChild(tx); row.appendChild(ch); row.onclick = fn; host.appendChild(row);
+  }
+  MTAX.catCard = catCard; MTAX.CIC = CIC;
   SCREENS.myreport = function(){
     $("ttl").textContent = "تقارير شعبتي";
     var m = $("main"); m.innerHTML = "";
@@ -768,18 +792,19 @@
       var all = sec.students.filter(function(s){ return s.status === "all"; });
       var didS = sj ? sec.students.filter(function(s){ return didSubject(s, sj); }) : all;
       var cat = h("div", { class: "card" }, '<h2>التقارير حسب الفئة</h2>');
-      cat.appendChild(btn("كشف حالة التقدم (كل الفئات ملوّنة)", "pri wide", function(){ progressReport(sec); }));
-      cat.appendChild(btn("أنجزوا " + (sj ? "مادتك" : "الكل") + " (" + arNum(didS.length) + ")", "wide", function(){ catExport(sec, "أنجزوا " + (sj || "الكل"), didS, false); }));
-      cat.appendChild(btn("أتمّوا جميع المواد (" + arNum(all.length) + ")", "wide", function(){ catExport(sec, "أتمّوا جميع المواد", all, false); }));
-      cat.appendChild(btn("أتمّوا بعض المواد + الناقص (" + arNum(some.length) + ")", "wide", function(){ catExport(sec, "أتمّوا بعض المواد", some, true); }));
-      cat.appendChild(btn("لم يحاولوا نهائياً (" + arNum(none.length) + ")", "wide", function(){ catExport(sec, "لم يحاولوا نهائياً", none, false); }));
+      catCard(cat, "#0F6E56", "#E3F4EE", CIC.chart, "كشف حالة التقدم", "كل الفئات ملوّنة · صورة/PDF/Excel/نسخ", function(){ progressReport(sec); });
+      catCard(cat, "#0F6E56", "#E3F4EE", CIC.check, "أنجزوا " + (sj ? "مادتك" : "الكل"), arNum(didS.length) + " طالب", function(){ catExport(sec, "أنجزوا " + (sj || "الكل"), didS, false); });
+      catCard(cat, "#0b5a43", "#D9F0E6", CIC.checkd, "أتمّوا جميع المواد", arNum(all.length) + " طالب", function(){ catExport(sec, "أتمّوا جميع المواد", all, false); });
+      catCard(cat, "#C9A24A", "#F7EFD9", CIC.half, "أتمّوا بعض المواد + الناقص", arNum(some.length) + " طالب", function(){ catExport(sec, "أتمّوا بعض المواد", some, true); });
+      catCard(cat, "#b0375e", "#FBE9EF", CIC.warn, "لم يحاولوا نهائياً", arNum(none.length) + " طالب", function(){ catExport(sec, "لم يحاولوا نهائياً", none, false); });
       host.appendChild(cat);
-      var cert = h("div", { class: "card" }, '<h2>الشهادات</h2>');
-      cert.appendChild(btn("شهادات تقدير — المكمِلون (" + arNum(all.length) + ")", "wide", function(){ certsFor(sec, "all"); }));
-      cert.appendChild(btn("شهادات تشجيع — المنجزون بعضاً (" + arNum(some.length) + ")", "wide", function(){ certsFor(sec, "some"); }));
+      var cert = h("div", { class: "card" }, '<h2>الشهادات والتحفيز</h2>');
+      catCard(cert, "#C9A24A", "#F7EFD9", CIC.cap, "شهادات تقدير — المكمِلون", arNum(all.length) + " طالب", function(){ certsFor(sec, "all"); });
+      catCard(cert, "#0F6E56", "#E3F4EE", CIC.star, "شهادات تشجيع — المنجزون بعضاً", arNum(some.length) + " طالب", function(){ certsFor(sec, "some"); });
+      catCard(cert, "#C9A24A", "#FFF4D6", CIC.starG, "بطاقات تحفيز — لم يحاولوا", arNum(none.length) + " طالب", function(){ certsFor(sec, "none"); });
       host.appendChild(cert);
-      var more = h("div", { class: "card" }, '<h2>لوحات الشرف والتفاصiل</h2>'.replace("iل", "يل"));
-      more.appendChild(btn("التقرير المصوّر للشعبة", "wide", function(){ var S2 = ACHIEVE_THEMES[PREF.get("repTheme", "أخضر")] || ACHIEVE_THEMES["أخضر"]; MTAX.pagedImages([teacherReportHtml(sec, S2)], safeFile("تقرير_" + sec.label), "تقرير " + sec.label, 1100); }));
+      var more = h("div", { class: "card" }, '<h2>التقرير المصوّر</h2>');
+      catCard(more, "#1F3A63", "#E7ECF5", CIC.image, "التقرير المصوّر للشعبة", "صورة A4 فاخرة", function(){ var S2 = ACHIEVE_THEMES[PREF.get("repTheme", "أخضر")] || ACHIEVE_THEMES["أخضر"]; MTAX.pagedImages([teacherReportHtml(sec, S2)], safeFile("تقرير_" + sec.label), "تقرير " + sec.label, 1100); });
       host.appendChild(more);
     }
     render();
@@ -1254,7 +1279,8 @@
     var m = $("main"); m.innerHTML = "";
     if (!MASTER){ m.appendChild(h("div", { class: "card" }, '<p class="mut">استورد كشفاً أولاً من قسم المدير.</p>')); return; }
     var all = allStudents();
-    var c = h("div", { class: "card" }, '<h2>بحث في الطلاب (' + arNum(all.length) + ')</h2>');
+    if (role() === "teacher"){ var mineKeys = teacherSecKeys(); all = all.filter(function(o){ return mineKeys.indexOf(ckOf(o.sec)) > -1; }); }
+    var c = h("div", { class: "card" }, '<h2>بحث في طلاب شعبي (' + arNum(all.length) + ')</h2>');
     var inp = h("input", { placeholder: "اكتب اسماً أو رقم هوية أو شعبة…", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:10px" });
     c.appendChild(inp);
     var list = h("div", { style: "margin-top:8px" });
