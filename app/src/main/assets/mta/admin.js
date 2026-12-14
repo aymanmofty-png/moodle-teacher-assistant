@@ -1305,9 +1305,11 @@
     t.appendChild(btn("نسخ", "sm", function(){ var info = s.name + " — " + sec.label + " — " + ph + "\n" + studentMsg(sec, s); if (MTAX.copy(info)) toast("نُسخ"); }));
     t.appendChild(btn("✎ رقم", "sm", function(){ MTAX.editPhone(s.sid, s.name, function(){ queuePhonePending(s, sec); if (CUR && CUR.s) go(CUR.s, CUR.a); }); }));
     if (ph !== "—"){
-      t.appendChild(btn("واتساب", "sm pri", function(){ MTAX.waText(ph, studentMsg(sec, s)); }));
-      t.appendChild(btn("SMS", "sm", function(){ var u = "sms:" + callLink(ph) + "?body=" + encodeURIComponent(studentMsg(sec, s)); if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); }));
-      t.appendChild(btn("اتصال", "sm", function(){ var u = "tel:" + callLink(ph); if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); callResult(sec, s); }));
+      var nums = phoneList(s);
+      nums.forEach(function(num, idx){ t.appendChild(btn("واتساب" + (nums.length > 1 ? " " + arNum(idx + 1) : ""), "sm pri", function(){ MTAX.waSend(num, studentMsg(sec, s)); })); });
+      t.appendChild(btn("+" + MTAX.waPrefix(), "sm", function(){ var o = MTAX.waPrefix() === "972" ? "970" : "972"; MTAX.setWaPrefix(o); toast("المقدمة الآن +" + o); if (CUR && CUR.s) go(CUR.s, CUR.a); }));
+      nums.forEach(function(num, idx){ t.appendChild(btn("SMS" + (nums.length > 1 ? " " + arNum(idx + 1) : ""), "sm", function(){ var u = "sms:" + num + "?body=" + encodeURIComponent(studentMsg(sec, s)); if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); })); });
+      nums.forEach(function(num, idx){ t.appendChild(btn("اتصال" + (nums.length > 1 ? " " + arNum(idx + 1) : ""), "sm", function(){ var u = "tel:" + num; if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); callResult(sec, s); })); });
     } else t.appendChild(h("span", { class: "mut", style: "font-size:12px;align-self:center" }, "بلا رقم"));
     return t;
   }
@@ -1440,16 +1442,32 @@
     var sv = h("div", { class: "card" }); sv.appendChild(btn("حفظ ورجوع", "pri wide", function(){ save(); toast("حُفظ"); go("msgTab"); })); m.appendChild(sv);
   };
   /* إرسال واتساب تسلسلي: يفتح محادثة تلو الأخرى */
+  function phoneList(s){ return phoneStr(s).split(/[\/،,]/).map(function(x){ return x.trim(); }).filter(function(x){ return x && x !== "—"; }); }
   function bulkWa(students, sec, msgFn){
     var MF = msgFn || studentMsg;
-    var tg = students.filter(function(s){ return phoneStr(s) !== "—"; });
-    if (!tg.length){ toast("لا أرقام"); return; }
-    var i = 0; var body = h("div", null, '<p class="mut">يُفتح واتساب لكل وليّ أمر تِباعاً. اضغط «التالي» بعد كل إرسال.</p>');
-    var info = h("div", { style: "font-weight:700;margin:8px 0" }); body.appendChild(info);
-    var nextB = h("button", { class: "btn pri wide" }, "فتح الأول");
-    body.appendChild(nextB);
-    modal("واتساب تسلسلي (" + arNum(tg.length) + ")", body, [{ t: "إغلاق" }]);
-    nextB.onclick = function(){ if (i >= tg.length){ toast("انتهت القائمة"); return; } var o = tg[i]; MTAX.waText(phoneStr(o), MF(sec, o)); i++; info.textContent = "أُرسل " + arNum(i) + " من " + arNum(tg.length) + (i < tg.length ? " — التالي: " + tg[i].name : " — اكتمل"); nextB.textContent = i < tg.length ? "التالي: " + tg[i].name : "اكتمل"; };
+    var queue = []; students.forEach(function(s){ phoneList(s).forEach(function(num){ queue.push({ s: s, num: num }); }); });
+    if (!queue.length){ toast("لا أرقام"); return; }
+    var i = 0, last = -1;
+    var body = h("div", null, '<p class="mut">يُفتح واتساب لكل رقم. «التالي» يفتح ويتقدّم · «السابق» يرجع · «تخطّى» يتجاوز بلا فتح.</p>');
+    var info = h("div", { style: "font-weight:700;margin:8px 0;line-height:1.7" }); body.appendChild(info);
+    var r1 = h("div", { style: "display:flex;gap:7px;margin-bottom:7px" });
+    var prevB = h("button", { class: "btn", style: "flex:1" }, "◀ السابق");
+    var nextB = h("button", { class: "btn pri", style: "flex:2" }, "التالي ▶");
+    var skipB = h("button", { class: "btn", style: "flex:1" }, "تخطّى");
+    r1.appendChild(prevB); r1.appendChild(nextB); r1.appendChild(skipB); body.appendChild(r1);
+    var altB = h("button", { class: "btn wide" }, "جرّب المقدمة الأخرى");
+    body.appendChild(altB);
+    modal("واتساب تسلسلي (" + arNum(queue.length) + " رقم)", body, [{ t: "إغلاق" }]);
+    function label(){ var cur = queue[i], pre = MTAX.waPrefix();
+      info.innerHTML = cur ? ("الموضع <b>" + arNum(i + 1) + "</b> من " + arNum(queue.length) + "<br>" + esc(cur.s.name) + " — <span dir=ltr>" + esc(cur.num) + "</span> &nbsp;(+" + pre + ")") : ("اكتمل — " + arNum(queue.length) + " رقم");
+      altB.textContent = "جرّب المقدمة الأخرى (+" + (MTAX.waPrefix() === "972" ? "970" : "972") + ")";
+      nextB.textContent = i < queue.length ? "التالي ▶" : "اكتمل";
+    }
+    nextB.onclick = function(){ if (i >= queue.length){ toast("انتهت القائمة"); return; } var cur = queue[i]; MTAX.waSend(cur.num, MF(sec, cur.s)); last = i; i++; label(); };
+    prevB.onclick = function(){ if (i > 0) i--; label(); };
+    skipB.onclick = function(){ if (i < queue.length) i++; label(); };
+    altB.onclick = function(){ var other = MTAX.waPrefix() === "972" ? "970" : "972"; MTAX.setWaPrefix(other); var j = last >= 0 ? last : i; var cur = queue[j]; if (cur) MTAX.waSend(cur.num, MF(sec, cur.s), other); label(); };
+    label();
   }
   function bulkSms(students, sec, msgFn){
     var MF = msgFn || studentMsg;
@@ -1486,6 +1504,19 @@
   };
 
   /* محرّر المعلمين: اسم + كود + جوال + الشعب المخصّصة */
+  function genCode(){ return (Math.random().toString(36).slice(2, 6) + "-" + Math.random().toString(36).slice(2, 6)).toUpperCase(); }
+  function syncTeachersFromMurabbi(){
+    var n = 0, up = 0;
+    MASTER.sections.forEach(function(sec){ var ck = ckOf(sec), mn = MURABBI[ck]; if (!mn) return;
+      var t = TEACHERS.filter(function(x){ return normAr(x.name || "") === normAr(mn); })[0];
+      if (!t){ t = { id: uid(), name: mn, code: genCode(), phone: MURABBI_PH[ck] || "", secs: [] }; TEACHERS.push(t); n++; }
+      if (!t.phone && MURABBI_PH[ck]) t.phone = MURABBI_PH[ck];
+      if (t.secs.indexOf(ck) < 0){ t.secs.push(ck); up++; }
+    });
+    saveTeachers();
+    if (!n && !up){ alert("لا مربّين محفوظين للمزامنة. استورد كشف المربّين أولاً من «استيراد الأسماء والأرقام»."); return; }
+    alert("تمّت المزامنة الذكية:\n• " + arNum(n) + " معلّماً جديداً من المربّين\n• أُسنِدت الشعب تلقائياً\nيمكنك التعديل أو الإضافة يدوياً.");
+  }
   function teachersEditor(){
     if (!MASTER){ toast("استورد كشفاً أولاً"); return; }
     var body = h("div", null, '<p class="mut">عرّف المعلمين وأكوادهم والشعب المخصّصة لكل واحد. الكود يُستعمل لدخول المعلم.</p>');
@@ -1507,8 +1538,9 @@
       });
     }
     render(); body.appendChild(wrap);
-    body.appendChild(btn("+ إضافة معلم", "wide", function(){ TEACHERS.push({ id: uid(), name: "", code: "", phone: "", secs: [] }); saveTeachers(); render(); }));
-    body.appendChild(btn("رفع المعلمين للخادم (لدخولهم بالكود)", "pri wide", function(){ uploadTeachers(); }));
+    body.appendChild(btn("⟳ مزامنة المعلمين من المربّين", "acc wide", function(){ syncTeachersFromMurabbi(); render(); }));
+    body.appendChild(btn("+ إضافة معلم", "wide", function(){ TEACHERS.push({ id: uid(), name: "", code: genCode(), phone: "", secs: [] }); saveTeachers(); render(); }));
+    body.appendChild(btn("حفظ", "pri wide", function(){ saveTeachers(); toast("حُفظ المعلمون"); }));
     modal("المعلمون والشعب", body, [{ t: "إغلاق" }]);
   }
   function uploadTeachers(){

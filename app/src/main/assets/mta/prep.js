@@ -107,12 +107,22 @@
     }
     printPdf(html, title || fname); return false;
   };
-  MTAX.waText = function(number, text){
-    var n = typeof waNum === "function" ? waNum(number) : String(number || "").replace(/\D/g, "");
+  function waDigits(num, prefix){
+    var s = String(num == null ? "" : num).split(/[\/،,]/)[0].replace(/[^\d]/g, "");
+    if (!s) return "";
+    if (s.indexOf("972") === 0 || s.indexOf("970") === 0) return s;
+    s = s.replace(/^0+/, "");
+    return (prefix || "972") + s;
+  }
+  MTAX.waPrefix = function(){ try { return DB.get("waPrefix", "972"); } catch(e){ return "972"; } };
+  MTAX.setWaPrefix = function(p){ try { DB.set("waPrefix", p); } catch(e){} };
+  MTAX.waSend = function(number, text, prefix){
+    var n = waDigits(number, prefix || MTAX.waPrefix());
     if (!n){ toast("لا يوجد رقم"); return; }
     var u = "https://wa.me/" + n + (text ? "?text=" + encodeURIComponent(text) : "");
     if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u, "_blank");
   };
+  MTAX.waText = function(number, text){ MTAX.waSend(number, text); };
   MTAX.pagedImages = function(pages, baseName, title, width){
     if (!(window.MTA && MTA.htmlToImage)){ toast("إنشاء الصور يعمل داخل التطبيق"); return; }
     MTAX.batch({ list: pages.map(function(hh, i){ return { h: hh, i: i }; }), batch: 99999, width: width || 1240, title: title || "صور",
