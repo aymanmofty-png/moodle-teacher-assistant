@@ -133,7 +133,7 @@
   function crestSvg(sz){ return '<svg width="' + sz + '" height="' + sz + '" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="none" stroke="#C9A24A" stroke-width="1.5"/><path d="M30 14 l4 9 h10 l-8 6 l3 10 l-9 -6 l-9 6 l3 -10 l-8 -6 h10 z" fill="#C9A24A"/></svg>'; }
   function schoolNm(){ try { return (window.S && S.prefs && S.prefs.schoolName) || PREF.get("schoolName", "") || ""; } catch(e){ return ""; } }
   function phoneFmt(){ return PREF.get("repPhoneFmt", "inline"); }
-  function repCredit(){ var c = PREF.get("repCredit", null); if (c === null || c === undefined) return "إعداد: " + teacherName(); return c; }
+  function repCredit(){ var c = PREF.get("repCredit", null); if (c === null || c === undefined) return ""; return c; }
   var REP_PAL = [["#EAF0FB","#1F3A63","#2E5F9E"],["#E6F5EF","#0F6E56","#1D9E75"],["#F3EAF9","#5A2E86","#8A4BB5"],["#FBF0E2","#8A4B12","#C97C2A"],["#FBEAF0","#A3335A","#D4537E"],["#EAF6EA","#2C6E2C","#4F9A4F"],["#FCF0E8","#A3471F","#D8673A"],["#E8F4F6","#1F6E7A","#2FA0B0"]];
   function repSecColor(k){ var h = 0; k = String(k); for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) % REP_PAL.length; return REP_PAL[h]; }
   function splitPhones(v){ return String(v).split(/\s*[\/،,]\s*/).filter(Boolean); }

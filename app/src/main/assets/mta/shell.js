@@ -13,7 +13,8 @@
   /* ---------- ألوان جديدة + تنسيق الشريط ---------- */
   var CSS = [
     ":root{--pri:#0F6E56;--pri2:#148468;--acc:#C9A24A;--navy:#13324A}",
-    ".top{background:#0F6E56!important}",
+    ".top{background:#0F6E56!important;box-shadow:inset 0 -3px 0 #C9A24A}",
+    "html[data-role=manager] .top{background:#1F3A63!important}",
     ".btn.pri{background:linear-gradient(135deg,#0F6E56,#148468)!important;border-color:transparent!important}",
     ".btn.acc{background:linear-gradient(135deg,#C9A24A,#dbb968)!important;border-color:transparent!important;color:#3a2a06!important}",
     ".chip.on{background:#0F6E56!important;color:#fff!important;border-color:transparent!important}",
@@ -67,6 +68,7 @@
     var active = TABOF[cur] || "";
     [].forEach.call(nav.children, function(b){ b.classList.toggle("on", b.getAttribute("data-tab") === active); });
     nav.style.display = (activated() && role()) ? "flex" : "none";
+    try { document.documentElement.setAttribute("data-role", role() || ""); } catch(e){}
   }
 
   /* غلاف go() */
@@ -77,40 +79,54 @@
     var b = h("button", { class: "tile", style: "background:" + color + ";color:#fff" }, '<b>' + esc(label) + '</b><small>' + esc(sub) + '</small>');
     b.onclick = fn; return b;
   }
+  function summaryCard(){
+    var s = null; try { s = window.MTAX && MTAX.roleSummary && MTAX.roleSummary(); } catch(e){}
+    if (!s) return null;
+    function st(v, l, bg, c){ return '<div style="flex:1;background:' + bg + ';border-radius:12px;padding:11px 5px;text-align:center"><b style="font-size:20px;font-weight:800;color:' + c + '">' + v + '</b><div style="font-size:11px;color:#55616d">' + l + '</div></div>'; }
+    var c = h("div", { class: "card" });
+    if (s.role === "teacher"){
+      c.innerHTML = '<h2>' + esc(s.label) + (s.multi ? " (وأخرى)" : "") + '</h2><div style="display:flex;gap:8px">' +
+        st(AR(s.comp) + "٪", "الإكمال", "#E3F4EE", "#0F6E56") + st(AR(s.att) + "٪", "المحاولة", "#E7ECF5", "#1F3A63") + st(s.rank ? AR(s.rank) : "—", "الترتيب", "#F7EFD9", "#9c7a1e") + '</div>';
+    } else {
+      c.innerHTML = '<h2>ملخّص المدرسة</h2><div style="display:flex;gap:8px">' +
+        st(AR(s.students), "طالب", "#E7ECF5", "#1F3A63") + st(AR(s.comp) + "٪", "متوسط الإكمال", "#E3F4EE", "#0F6E56") + st(AR(s.sections), "شعبة", "#F7EFD9", "#9c7a1e") + '</div>';
+    }
+    return c;
+  }
+  function AR(n){ try { return arNum(n); } catch(e){ return String(n); } }
   SCREENS.dash = function(){
     $("ttl").textContent = "الرئيسية";
     NAV = []; $("bBack").classList.add("hidden");
     var m = $("main"); m.innerHTML = "";
-    var tt = role() === "teacher" ? "مرحباً " + esc(pget("teacherName", "أستاذ")) : "لوحة المدرسة";
-    m.appendChild(h("div", { class: "card" }, '<h2>' + tt + '</h2><p class="mut">كل أدواتك منظّمة في الأسفل: التقارير، الرسائل، مدرستي.</p>'));
+    var mgr = role() === "manager";
+    var tt = role() === "teacher" ? "مرحباً، " + esc(pget("teacherName", "أستاذ")) : "لوحة إدارة المدرسة";
+    m.appendChild(h("div", { class: "card" }, '<h2>' + tt + '</h2><p class="mut">أدواتك في الأسفل: التقارير · الرسائل · مدرستي.</p>'));
+    var sc = summaryCard(); if (sc) m.appendChild(sc);
     var g = h("div", { class: "card" }, '<h2>وصول سريع</h2>');
     var ti = h("div", { class: "tiles" });
-    if (role() !== "teacher"){
-      ti.appendChild(tile("التقارير", "مستوى المدرسة", "#1F3A63", function(){ go("admin"); }));
-      ti.appendChild(tile("مدرستي", "الفصول والطلاب", "#0F6E56", function(){ go("myschool"); }));
+    if (mgr){
+      ti.appendChild(tile("تقارير المدير", "مستوى المدرسة", "#1F3A63", function(){ go("admin"); }));
+      ti.appendChild(tile("مدرستي", "الفصول والمعلمون", "#0F6E56", function(){ go("myschool"); }));
       ti.appendChild(tile("الرسائل", "تواصل واتصال", "#8A4B12", function(){ go("msgTab"); }));
+      ti.appendChild(tile("الموديل الرسمي", "فتح المنصة", "#534AB7", function(){ go("moodle"); }));
     } else {
-      ti.appendChild(tile("شعبي", "تقاريري", "#0F6E56", function(){ go("classes"); }));
+      ti.appendChild(tile("تقريري", "متابعة شعبتي", "#0F6E56", function(){ go("repTab"); }));
       ti.appendChild(tile("الرسائل", "أولياء الأمور", "#8A4B12", function(){ go("msgTab"); }));
+      ti.appendChild(tile("الموديل الرسمي", "فتح المنصة", "#534AB7", function(){ go("moodle"); }));
     }
-    ti.appendChild(tile("الدروس والبطاقات", "مكتبتي", "#534AB7", function(){ go("home"); }));
     g.appendChild(ti); m.appendChild(g);
     var st2 = h("div", { class: "card" });
     st2.appendChild(btn("الإعدادات", "wide", function(){ go("settings"); }));
-    if (role()) st2.appendChild(btn("تبديل الدور / تسجيل الخروج", "wide", function(){ pset("role", ""); pset("teacherSecs", "[]"); roleOverlay(); }));
+    if (role()) st2.appendChild(btn("تبديل الدور / تسجيل الخروج", "wide", function(){ pset("role", ""); pset("teacherSecs", "[]"); applyRoleAttr(); roleOverlay(); }));
     m.appendChild(st2);
   };
-  SCREENS.repTab = function(){ if (role() === "teacher") go("classes"); else go("admin"); };
+  SCREENS.repTab = function(){ if (role() === "teacher") go("myreport"); else go("admin"); };
   SCREENS.msgTab = function(){
-    $("ttl").textContent = "الرسائل";
-    var m = $("main"); m.innerHTML = "";
-    m.appendChild(h("div", { class: "card" }, '<h2>الرسائل والاتصالات</h2><p class="mut">تواصل مع أولياء الأمور وتابع نتائج الاتصال.</p>'));
-    var g = h("div", { class: "card" });
-    g.appendChild(btn("الفصول — رسائل جماعية وفردية", "pri wide", function(){ go("classes"); }));
-    try { if (SCREENS.excall) g.appendChild(btn("قائمة الاتصال بالأولوية", "wide", function(){ go("excall"); })); } catch(e){}
-    m.appendChild(g);
-    var bk = h("div", { class: "card" }); bk.appendChild(btn("رجوع للرئيسية", "wide", function(){ go("dash"); })); m.appendChild(bk);
+    try { if (SCREENS.classes){ SCREENS.classes(); $("ttl").textContent = "الرسائل"; return; } } catch(e){}
+    var m = $("main"); m.innerHTML = ""; $("ttl").textContent = "الرسائل";
+    m.appendChild(h("div", { class: "card" }, '<p class="mut">لا توجد بيانات طلاب بعد.</p>'));
   };
+  function applyRoleAttr(){ try { document.documentElement.setAttribute("data-role", role() || ""); } catch(e){} }
 
   /* ---------- بوابة التفعيل ---------- */
   function masterKey(){ return pget("devMaster", "mofty2026"); }
@@ -157,6 +173,7 @@
     hd.innerHTML = '<div style="font-size:18px;font-weight:800">شاشة المطوّر</div>';
     ov.appendChild(hd);
     ov.appendChild(btn("تفعيل هذا الجهاز الآن", "pri wide", function(){ pset("activated", "1"); pset("actChecked", String(Date.now())); ov.remove(); boot(); }));
+    ov.appendChild(btn("فتح الدروس والبطاقات (مطوّر)", "wide", function(){ ov.remove(); if (!activated()) pset("activated", "1"); buildNav(); try { go("home"); } catch(e){} }));
     ov.appendChild(h("p", { class: "mut", style: "margin:12px 0 4px;color:#8FB9AE" }, "أكواد التفعيل (محلية — للمزامنة عبر الخادم ارفعها):"));
     var list = h("div", { style: "margin:8px 0" });
     function render(){ list.innerHTML = ""; var cs = actCodes();
