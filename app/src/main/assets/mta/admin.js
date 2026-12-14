@@ -267,9 +267,10 @@
     MTAX.importMap({
       title: "استيراد الأسماء والأرقام", pick: "اختر كشفاً فيه أرقام الطلاب و/أو أسماء المربّين", mapKey: "map_aux",
       fields: [
-        { key: "sid", label: "رقم الهوية", re: /هوي|بطاقه|^id|رقم الطالب/ },
-        { key: "name", label: "اسم الطالب", re: /اسم الطالب|^الاسم|student/ },
-        { key: "phone1", label: "جوال الطالب 1", re: /جوال ?1|هاتف ?1|^جوال|phone|ولي/ },
+        { key: "sid", label: "رقم الطالب", re: /رقم الطالب|student ?id|^رقم$/ },
+        { key: "nid", label: "رقم الهوية", re: /هوي|بطاقه|national|^id/ },
+        { key: "name", label: "اسم الطالب", re: /اسم الطالب|^الاسم|student|^الطالب/ },
+        { key: "phone1", label: "جوال الطالب 1", re: /جوال ?1|هاتف ?1|^جوال|^هاتف|موبايل|phone|ولي/ },
         { key: "phone2", label: "جوال 2", re: /جوال ?2|هاتف ?2/ },
         { key: "phone3", label: "جوال 3", re: /جوال ?3|هاتف ?3/ },
         { key: "murabbi", label: "اسم المربّي", re: /^مربي|مربي ال/ },
@@ -278,18 +279,26 @@
         { key: "mphone", label: "جوال المربّي", re: /جوال المربي|هاتف المربي|جوال المعلم/ }
       ],
       onDone: function(res){
-        var np = 0, nm = 0, seen = {};
+        function nmKey(x){ return normAr(String(x == null ? "" : x)).replace(/\s+/g, " ").trim(); }
+        var pr = [], nm = 0, seen = {};
         res.sheets.forEach(function(sh){ res.rowsOf(sh.rows).forEach(function(r){
           var phs = [r.phone1, r.phone2, r.phone3].map(function(x){ return String(x == null ? "" : x).replace(/\s/g, ""); }).filter(function(x){ return x && x.replace(/\D/g, "").length >= 6; });
-          var key = digits(r.sid) || "", nmv = clean(r.name) || "";
-          if (phs.length && (key || nmv)){ var sg = "p:" + (key || nmv); if (!seen[sg]){ seen[sg] = 1; try { MTAX.setFix(key, nmv, phs.join(" / ")); np++; } catch(e){} } }
+          if (phs.length){ pr.push({ ids: [digits(r.sid), digits(r.nid)].filter(Boolean), nk: nmKey(r.name), phs: phs.join(" / ") }); }
           var mn = clean(r.murabbi);
           if (isMurabbiName(mn)){ var ck = secCanon(r.grade || r.section, r.section); if (ck.indexOf("?") < 0){ var sg2 = "m:" + ck; if (!seen[sg2]){ seen[sg2] = 1; if (MURABBI[ck] !== mn){ MURABBI[ck] = mn; } if (r.mphone) MURABBI_PH[ck] = String(r.mphone).replace(/\s/g, ""); nm++; } } }
         }); });
+        /* مطابقة على طلاب الكشف الرسمي أنفسهم (بأي معرّف أو بالاسم) لضمان الظهور */
+        var np = 0, unmatched = 0;
+        if (MASTER && MASTER.sections){ MASTER.sections.forEach(function(sec){ sec.students.forEach(function(s){
+          var sd = digits(s.sid), snk = nmKey(s.name), hit = null;
+          for (var i = 0; i < pr.length; i++){ var x = pr[i]; if ((sd && x.ids.indexOf(sd) > -1) || (snk && x.nk && x.nk === snk)){ hit = x; break; } }
+          if (hit){ try { MTAX.setFix(s.sid, s.name, hit.phs); np++; } catch(e){} }
+        }); }); }
+        unmatched = pr.length - np;
         try { saveMurabbi(); saveMurabbiPh(); } catch(e){}
         try { if (window.PHONEDIR && PHONEDIR.reset) PHONEDIR.reset(); } catch(e){}
-        if (!np && !nm){ alert("لم أجد أرقاماً أو أسماء مربّين قابلة للمطابقة. تأكد من ربط الأعمدة."); return; }
-        alert("تم الالتقاط:\n• أرقام " + arNum(np) + " طالب\n• " + arNum(nm) + " مربّي\nمحفوظة دائماً، ومدموجة بالهوية، وغير محتسبة ضمن الاختبارات.");
+        if (!pr.length && !nm){ alert("لم أجد أرقاماً أو أسماء مربّين. في شاشة الربط اختر عمود «جوال الطالب» يدوياً."); return; }
+        alert("تم الدمج:\n• طابقتُ أرقام " + arNum(np) + " طالب على كشفك الرسمي" + (unmatched > 0 ? "\n• " + arNum(unmatched) + " رقم بلا مطابقة (هوية/اسم مختلف)" : "") + "\n• " + arNum(nm) + " مربّي\nمحفوظة دائماً وغير محتسبة اختباراً." + (np === 0 && pr.length ? "\n\nتنبيه: لم يتطابق أي رقم — تأكد أن «رقم الطالب/الهوية» أو الأسماء متطابقة بين الكشفين." : ""));
         drawAdmin();
       }
     });
