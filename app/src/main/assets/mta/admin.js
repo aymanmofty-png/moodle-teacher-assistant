@@ -252,15 +252,47 @@
     else { att = t ? (a + s) / t * 100 : 0; comp = t ? (a + 0.5 * s) / t * 100 : 0; }
     return { all: a, some: s, none: n, total: t, att: Math.round(att), comp: Math.round(comp), exComp: exC, exAtt: exA, exDen: exD, exact: exact, sections: MASTER.sections.length };
   }
+  function monLabel(m){ return PREF.get("monthLabel_" + m, MONTH_LABEL[m] || ("شهر " + m)); }
+  function longPress(el, fn){ var t; el.addEventListener("touchstart", function(){ t = setTimeout(fn, 600); }, { passive: true }); el.addEventListener("touchend", function(){ clearTimeout(t); }); el.addEventListener("touchmove", function(){ clearTimeout(t); }); el.oncontextmenu = function(e){ e.preventDefault(); fn(); return false; }; }
+  function deleteMonth(m){ MASTER.sections.forEach(function(sec){ (sec.students || []).forEach(function(s){ if (s.exByMonth) delete s.exByMonth[m]; }); }); MASTER.months = (MASTER.months || []).filter(function(x){ return x !== m; }); AM_SEL = null; try { applyMonth(); } catch(e){} saveMaster(); toast("حُذف الاختبار"); drawAdmin(); }
+  function monthMenu(m){ modal(monLabel(m), h("div", null, '<p class="mut">ماذا تريد بهذا الاختبار؟</p>'), [
+    { t: "إعادة التسمية", pri: true, fn: function(){ var nm = prompt("الاسم الجديد لهذا الاختبار:", monLabel(m)); if (nm != null){ PREF.set("monthLabel_" + m, nm.trim() || (MONTH_LABEL[m] || ("شهر " + m))); drawAdmin(); } } },
+    { t: "حذف الاختبار", fn: function(){ if (confirm("حذف «" + monLabel(m) + "» وكل نتائجه؟")) deleteMonth(m); } },
+    { t: "إغلاق" }
+  ]); }
   function ckOf(sec){ return sec.canonKey || secCanon(sec.grade, sec.section); }
   function secRank(sec){ var p = String(ckOf(sec)).split("|"); var g = parseInt(p[0], 10), n = parseInt(p[1], 10); return [isNaN(g) ? 999 : g, isNaN(n) ? 999 : n]; }
   function sortSections(){ if (!MASTER || !MASTER.sections) return; MASTER.sections.sort(function(a, b){ var ra = secRank(a), rb = secRank(b); return (ra[0] - rb[0]) || (ra[1] - rb[1]) || normAr(a.label || "").localeCompare(normAr(b.label || "")); }); }
   function importAux(){
-    modal("استيراد الأسماء والأرقام", h("div", null, '<p class="mut">يُحفظ دائماً في التطبيق، ويُدمج مع كل كشف رسمي، <b>ولا يُحتسب ضمن الاختبارات</b>.</p>'), [
-      { t: "كشف هواتف الطلاب", pri: true, fn: function(){ importAsPhones(); } },
-      { t: "كشف أسماء المربّين", fn: function(){ importMurabbi(function(){ drawAdmin(); }); } },
-      { t: "إغلاق" }
-    ]);
+    MTAX.importMap({
+      title: "استيراد الأسماء والأرقام", pick: "اختر كشفاً فيه أرقام الطلاب و/أو أسماء المربّين", mapKey: "map_aux",
+      fields: [
+        { key: "sid", label: "رقم الهوية", re: /هوي|بطاقه|^id|رقم الطالب/ },
+        { key: "name", label: "اسم الطالب", re: /اسم الطالب|^الاسم|student/ },
+        { key: "phone1", label: "جوال الطالب 1", re: /جوال ?1|هاتف ?1|^جوال|phone|ولي/ },
+        { key: "phone2", label: "جوال 2", re: /جوال ?2|هاتف ?2/ },
+        { key: "phone3", label: "جوال 3", re: /جوال ?3|هاتف ?3/ },
+        { key: "murabbi", label: "اسم المربّي", re: /^مربي|مربي ال/ },
+        { key: "grade", label: "الصف (للمربّي)", re: /^الصف/ },
+        { key: "section", label: "الشعبة (للمربّي)", re: /الشعبه|section/ },
+        { key: "mphone", label: "جوال المربّي", re: /جوال المربي|هاتف المربي|جوال المعلم/ }
+      ],
+      onDone: function(res){
+        var np = 0, nm = 0, seen = {};
+        res.sheets.forEach(function(sh){ res.rowsOf(sh.rows).forEach(function(r){
+          var phs = [r.phone1, r.phone2, r.phone3].map(function(x){ return String(x == null ? "" : x).replace(/\s/g, ""); }).filter(function(x){ return x && x.replace(/\D/g, "").length >= 6; });
+          var key = digits(r.sid) || "", nmv = clean(r.name) || "";
+          if (phs.length && (key || nmv)){ var sg = "p:" + (key || nmv); if (!seen[sg]){ seen[sg] = 1; try { MTAX.setFix(key, nmv, phs.join(" / ")); np++; } catch(e){} } }
+          var mn = clean(r.murabbi);
+          if (isMurabbiName(mn)){ var ck = secCanon(r.grade || r.section, r.section); if (ck.indexOf("?") < 0){ var sg2 = "m:" + ck; if (!seen[sg2]){ seen[sg2] = 1; if (MURABBI[ck] !== mn){ MURABBI[ck] = mn; } if (r.mphone) MURABBI_PH[ck] = String(r.mphone).replace(/\s/g, ""); nm++; } } }
+        }); });
+        try { saveMurabbi(); saveMurabbiPh(); } catch(e){}
+        try { if (window.PHONEDIR && PHONEDIR.reset) PHONEDIR.reset(); } catch(e){}
+        if (!np && !nm){ alert("لم أجد أرقاماً أو أسماء مربّين قابلة للمطابقة. تأكد من ربط الأعمدة."); return; }
+        alert("تم الالتقاط:\n• أرقام " + arNum(np) + " طالب\n• " + arNum(nm) + " مربّي\nمحفوظة دائماً، ومدموجة بالهوية، وغير محتسبة ضمن الاختبارات.");
+        drawAdmin();
+      }
+    });
   }
   function murabbiOf(sec){ return MURABBI[ckOf(sec)] || MURABBI[sec.secKey] || ""; }
   /* قراءة جدول مع تحديد صف العناوين الحقيقي (يتجاوز ترويسة العنوان/التاريخ) */
@@ -355,11 +387,11 @@
     try { autoMurabbi(); } catch(e){}
 
     /* اختيار الشهر عند تعدّد الشهور */
-    if (MASTER.months && MASTER.months.length > 1){
+    if (MASTER.months && MASTER.months.length >= 1){
       var ms = monthsOf(), am = activeMonth();
-      var mc = h("div", { class: "card" }, '<h2>الشهر المعروض</h2>');
+      var mc = h("div", { class: "card" }, '<h2>الاختبار المعروض</h2><p class="mut" style="margin:-4px 0 9px">اضغط مطوّلاً على أي اختبار لإعادة تسميته أو حذفه.</p>');
       var mrow = h("div", { class: "row", style: "flex-wrap:wrap" });
-      ms.forEach(function(mm){ var b = h("button", { class: "chip" + (mm === am ? " on" : "") }, MONTH_LABEL[mm] || ("شهر " + mm)); b.onclick = function(){ AM_SEL = mm; applyMonth(); drawAdmin(); }; mrow.appendChild(b); });
+      ms.forEach(function(mm){ var b = h("button", { class: "chip" + (mm === am ? " on" : "") }, monLabel(mm)); b.onclick = function(){ AM_SEL = mm; applyMonth(); drawAdmin(); }; longPress(b, function(){ monthMenu(mm); }); mrow.appendChild(b); });
       mc.appendChild(mrow);
       m.appendChild(mc);
     }
