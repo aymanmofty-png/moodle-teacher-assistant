@@ -134,6 +134,21 @@
   };
   function applyRoleAttr(){ try { document.documentElement.setAttribute("data-role", role() || ""); } catch(e){} }
 
+  /* الموقع الرسمي: فتح مباشر بلا أتمتة (التزاماً بتعميم الأونروا) */
+  function openLink(u){ try { if (window.MTA && MTA.openUrl) { MTA.openUrl(u); return; } } catch(e){} try { window.open(u, "_blank"); } catch(e){} }
+  SCREENS.moodle = function(){
+    $("ttl").textContent = "الموقع الرسمي";
+    var m = $("main"); m.innerHTML = "";
+    var c1 = h("div", { class: "card", style: "border-inline-start:5px solid #0F6E56" });
+    c1.innerHTML = '<h2>الموديل الرسمي</h2><p class="mut">افتح المنصّة الرسمية مباشرة. التطبيق لا يدخل الموديل ولا ينفّذ عليه أي عملية آلية.</p>';
+    c1.appendChild(btn("فتح موقع الموديل الرسمي", "pri wide", function(){ openLink(pget("moodleUrl", "https://elearning.unrwa.org")); }));
+    m.appendChild(c1);
+    var c2 = h("div", { class: "card" });
+    c2.innerHTML = '<h2>KeepLearning</h2><p class="mut">موقع التعلّم المساند — مصادر ودروس.</p>';
+    c2.appendChild(btn("فتح موقع KeepLearning", "wide", function(){ openLink(pget("keepUrl", "https://keeplearning.unrwa.org/gaza/")); }));
+    m.appendChild(c2);
+  };
+
   /* ترويسة الشعار الموحّدة */
   var CREST = '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="#C9A24A" d="M12 2l2.5 6.5L21 9l-5 4.5L17.5 21 12 17l-5.5 4L8 13.5 3 9l6.5-.5z"/></svg>';
   function enhanceHeader(){
@@ -238,7 +253,7 @@
       });
     }
     render(); ov.appendChild(list);
-    ov.appendChild(btn("+ توليد كود جديد", "wide", function(){ var c = "MOF-" + Math.random().toString(36).slice(2, 6).toUpperCase(); var a = actCodes(); a.push(c); pset("actCodes", JSON.stringify(a)); render(); }));
+    ov.appendChild(btn("+ توليد كود جديد", "wide", function(){ var c = Math.random().toString(36).slice(2, 6).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase(); var a = actCodes(); a.push(c); pset("actCodes", JSON.stringify(a)); render(); }));
     ov.appendChild(h("p", { class: "mut", style: "margin:14px 0 4px;color:#8FB9AE" }, "مفتاح المطوّر:"));
     var mk = h("input", { value: masterKey(), style: "width:100%;padding:8px;border-radius:8px;border:1px solid #24352F;background:#15201C;color:#fff;direction:ltr" });
     mk.oninput = function(){ pset("devMaster", mk.value.trim()); };

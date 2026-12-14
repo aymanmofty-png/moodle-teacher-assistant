@@ -300,7 +300,7 @@
   };
   var TPL_LABEL = { notattempt: "لمن لم يحاول", inprogress: "لمن لم يُكمل", top: "للمتفوقين", support: "لمن يحتاج دعماً", done: "لمن أتمّ (عام)" };
   function tplText(kind){ return PREF.get("exTpl_" + kind, DEF_TPL[kind]); }
-  function teacherName(){ return (S && S.teacher) || PREF.get("teacherName", "المعلم أيمن المفتي"); }
+  function teacherName(){ return (S && S.teacher) || PREF.get("teacherName", "المعلّم"); }
   MTAX.teacherName = teacherName;
   function fillTpl(t, ex, st){
     return String(t || "")

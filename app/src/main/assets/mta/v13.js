@@ -206,7 +206,7 @@ achieveImg = function(cname, g){
   modal("لوحة الشرف: اختر النمط واللون", body, [{ t: "أنشئ الصورة", pri: true, fn: function(){ PREF.set("achTheme", curTheme); PREF.set("achTpl", curTpl); renderAchieve(cname, g, ACHIEVE_THEMES[curTheme], curTpl); } }, { t: "إلغاء" }]);
 };
 function renderAchieve(cname, g, S2, tpl){
-  var teacher = PREF.get("teacherName", "المعلم أيمن المفتي");
+  var teacher = PREF.get("teacherName", "المعلّم");
   var names = (g.l || []).map(function(u){ return u.fullname; });
   var inner;
   if (!names.length) inner = '<div style="text-align:center;padding:30px;font-size:22px;color:' + S2.acc + '">لا يوجد طلاب في هذه الفئة بعد</div>';
@@ -302,7 +302,7 @@ function xorEnc(str, key){
 }
 /* يغلّف صفحة الدرس: المحتوى مشفّر، يُفكّ وقت التشغيل فقط، مع قفل الاسم والانتهاء ومنع النسخ */
 scormStandalone = function(html, title){
-  var teacher = (typeof SCORM_TEACHER !== "undefined" && SCORM_TEACHER) || PREF.get("teacherName", "المعلم أيمن المفتي");
+  var teacher = (typeof SCORM_TEACHER !== "undefined" && SCORM_TEACHER) || PREF.get("teacherName", "المعلّم");
   var pass = (typeof SCORM_PASS !== "undefined") ? SCORM_PASS : "";
   var exp = (typeof SCORM_EXP !== "undefined") ? SCORM_EXP : 0;
   var stub = '<script>(function(){var D={};window.API={LMSInitialize:function(){return"true"},LMSFinish:function(){return"true"},LMSGetValue:function(k){return D[k]||(k==="cmi.core.student_name"?(localStorage.getItem("stuName")||""):"")},LMSSetValue:function(k,v){D[k]=String(v);return"true"},LMSCommit:function(){return"true"},LMSGetLastError:function(){return"0"},LMSGetErrorString:function(){return""},LMSGetDiagnostic:function(){return""}};window.API_1484_11={Initialize:function(){return"true"},Terminate:function(){return"true"},GetValue:function(k){return D[k]||""},SetValue:function(k,v){D[k]=String(v);return"true"},Commit:function(){return"true"},GetLastError:function(){return"0"},GetErrorString:function(){return""},GetDiagnostic:function(){return""}};window.__SD=D;})();<\/script>';
@@ -341,7 +341,7 @@ scormStandalone = function(html, title){
 /* نافذة مشاركة HTML: اسم المعلم + كلمة السر + تاريخ الانتهاء، بلا رقم هاتف */
 var SCORM_TEACHER, SCORM_PASS, SCORM_EXP;
 shareScormHtml = function(L, k, mode){
-  var nameIn = h("input", { value: PREF.get("teacherName", "المعلم أيمن المفتي"), style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px" });
+  var nameIn = h("input", { value: PREF.get("teacherName", "المعلّم"), style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px" });
   var passIn = h("input", { placeholder: "اتركها فارغة لفتح الدرس بلا كلمة سر", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:6px" });
   var expChk = h("input", { type: "checkbox" });
   var expIn = h("input", { type: "date", style: "border:1px solid var(--line);border-radius:10px;padding:6px;margin-top:4px" });
@@ -351,7 +351,7 @@ shareScormHtml = function(L, k, mode){
   var el = h("label", { class: "check-row", style: "margin-top:8px" }); el.appendChild(expChk); el.appendChild(h("b", null, "تاريخ انتهاء")); body.appendChild(el); body.appendChild(expIn);
   body.appendChild(h("p", { class: "mut", style: "font-size:12.5px;margin-top:8px" }, "الدرس يفتح للطالب مباشرة. المحتوى مشفّر لا يُقرأ بمحرر، والتعديل يُعطّل الملف. من يعرف كلمة السر يستطيع فتحه، وخبير قد ينسخ ما يظهر على الشاشة."));
   modal("إنشاء ملف الدرس (HTML)", body, [{ t: mode === "link" ? "أنشئ الرابط" : "أنشئ الملف", pri: true, fn: function(){
-    SCORM_TEACHER = nameIn.value.trim() || "المعلم أيمن المفتي";
+    SCORM_TEACHER = nameIn.value.trim() || "المعلّم";
     if (nameIn.value.trim()) PREF.set("teacherName", nameIn.value.trim());
     SCORM_PASS = passIn.value;
     SCORM_EXP = (expChk.checked && expIn.value) ? new Date(expIn.value + "T23:59:59").getTime() : 0;
@@ -685,7 +685,7 @@ setTimeout(function(){ ensureAuth(); try { if (window.MTA && MTA.opFlush) MTA.op
         var g = { t: "أتمّوا اختبار: " + x.e.label, l: done.map(function(r){ return { fullname: r.name }; }) };
         var it = h("div", { class: "list-item exAch" }, '<div class="grow"><b>' + esc(g.t) + '</b><span class="mut">' + arNum(g.l.length) + ' طالباً</span></div>');
         it.appendChild(btn("صورة التهنئة", "pri", function(){ achieveImg("", g); }));
-        it.appendChild(btn("نص", "", function(){ copyText("🌟 " + g.t + " 🌟\n" + g.l.map(function(u, i){ return arNum(i + 1) + ". " + u.fullname; }).join("\n") + "\nبارك الله فيكم وإلى مزيد من التميز 👏\nإعداد " + PREF.get("teacherName", "المعلم أيمن المفتي")); }));
+        it.appendChild(btn("نص", "", function(){ copyText("🌟 " + g.t + " 🌟\n" + g.l.map(function(u, i){ return arNum(i + 1) + ". " + u.fullname; }).join("\n") + "\nبارك الله فيكم وإلى مزيد من التميز 👏\nإعداد " + PREF.get("teacherName", "المعلّم")); }));
         hd.appendChild(it);
       });
     });

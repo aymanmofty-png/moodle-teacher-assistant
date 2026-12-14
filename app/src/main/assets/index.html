@@ -385,7 +385,7 @@ SCREENS.settings = function(first){
   var m = $("main"); m.innerHTML = "";
   var c = h("div", { class: "card" });
   c.innerHTML = (first ? '<h2>إعداد التطبيق</h2><p class="mut">يُكتب اسم المعلم مرة واحدة، ويظهر توقيعاً في كود الموديل وحزمة السكورم.</p>' : '<h2>الإعدادات</h2>') +
-    '<label class="field"><span>اسم المعلم (يظهر بعد عبارة: إعداد المعلم)</span><input id="sTeacher" value="' + esc(S.teacher) + '" placeholder="مثال: أيمن المفتي"></label>' +
+    '<label class="field"><span>اسم المعلم (يظهر بعد عبارة: إعداد المعلم)</span><input id="sTeacher" value="' + esc(S.teacher) + '" placeholder="اكتب اسمك"></label>' +
     (first ? '' : '<label class="field"><span>أسلوبي: تعليمات إضافية يلتزم بها الذكاء الاصطناعي في كل البطاقات</span><textarea id="sStyle" rows="5" placeholder="مثال: الصف السابع، لغة بسيطة، أمثلة من البيئة المدرسية">' + esc(S.style) + '</textarea></label>') +
     '<button class="btn pri wide" id="sSave">حفظ</button>';
   m.appendChild(c);

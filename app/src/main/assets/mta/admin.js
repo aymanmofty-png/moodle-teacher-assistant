@@ -329,29 +329,9 @@
     $("ttl").textContent = "تقارير المدير";
     var m = $("main"); m.innerHTML = "";
 
-    var imp = h("div", { class: "card" }, '<h2>كشف حالة تقدّم الطلاب</h2><p class="mut">استورد كشف الوكالة (كل الشعب). لا يتصل بالموديل، ويبقى على جهازك.</p>');
-    imp.appendChild(btn("اختر كشف «حالة تقدم الطلاب»", "pri wide", function(){
-      MTAX.importMap({
-        title: "استيراد كشف حالة التقدم", pick: "اختر كشف «حالة تقدم الطلاب»", mapKey: "map_master",
-        fields: [
-          { key: "name", label: "اسم الطالب", req: true, re: /اسم الطالب|^الاسم|student/ },
-          { key: "grade", label: "الصف", re: /^الصف|grade/ },
-          { key: "section", label: "الشعبة", re: /الشعبه|section/ },
-          { key: "sid", label: "رقم الهوية", re: /بطاقه التعريف|الهويه|^id|رقم الطالب/ },
-          { key: "status", label: "الحالة", req: true, re: /الحاله|^اتم|status/ },
-          { key: "phone1", label: "جوال 1", re: /جوال ?1|هاتف ?1|^جوال|phone/ },
-          { key: "phone2", label: "جوال 2", re: /جوال ?2|هاتف ?2/ },
-          { key: "phone3", label: "جوال 3", re: /جوال ?3|هاتف ?3/ },
-          { key: "note", label: "ملاحظات", re: /ملاحظات حول/ },
-          { key: "active", label: "مجموعة الواتساب", re: /نشط|مجموعه/ }
-        ],
-        onDone: function(res){ var secs = parseMasterMapped(res); if (!secs.length){ alert("لم أجد بيانات شعب. تأكد من ربط عمودَي الاسم والحالة."); return; } MASTER = { at: Date.now(), file: res.file, sections: secs }; saveMaster(); pushSnapshot(); toast("استُورد " + arNum(secs.length) + " شعبة"); drawAdmin(); }
-      });
-    }));
-    imp.appendChild(h("div", { class: "mut", style: "margin:10px 0 4px;font-weight:700" }, "— أو التقرير الرسمي الدقيق —"));
-    imp.appendChild(h("p", { class: "mut", style: "margin:0 0 6px" }, "تقرير «حالة التقييم» بعمودٍ لكل اختبار. يحسب نسبة الإكمال بنفس قاعدة الوكالة تماماً. استورد كل مرحلة (السابع/الثامن/التاسع) على حدة وتُدمج تلقائياً."));
-    imp.appendChild(btn("استيراد التقرير الرسمي (عمود لكل اختبار)", "acc wide", importOfficial));
-    imp.appendChild(btn("إضافة عدّة تقارير دفعة واحدة", "wide", importOfficialMulti));
+    var imp = h("div", { class: "card" }, '<h2>استيراد الكشوف الرسمية</h2><p class="mut">تقرير «حالة التقييم» من الموديل الرسمي (عمودٌ لكل اختبار). يُحسب بنفس قاعدة الوكالة، ويبقى على جهازك. يُكتشف الشهر تلقائياً.</p>');
+    catCard(imp, "#0F6E56", "#E3F4EE", CIC.chart, "استيراد متعدد للكشوف الرسمية", "اختر عدّة ملفات دفعة واحدة", importOfficialMulti);
+    catCard(imp, "#1F3A63", "#E7ECF5", CIC.image, "استيراد تقرير رسمي واحد", "ملف واحد", importOfficial);
     m.appendChild(imp);
 
     if (!MASTER){
@@ -382,41 +362,27 @@
     m.appendChild(sum);
 
     var rep = h("div", { class: "card" }, '<h2>التقارير</h2>');
-    var r1 = h("div", { class: "row" });
-    r1.appendChild(btn("تقرير المدرسة", "pri", schoolReportDialog));
-    r1.appendChild(btn("لوحة المؤشّرات", "", dashboard));
-    r1.appendChild(btn("رسم بياني", "", chartView));
-    rep.appendChild(r1);
-    var r2 = h("div", { class: "row" });
-    r2.appendChild(btn("تقارير المعلمين", "", teacherReports));
-    r2.appendChild(btn("شهادات شكر المربّين", "", thanksCerts));
-    r2.appendChild(btn("التقرير الشامل", "", comprehensiveReport));
-    rep.appendChild(r2);
+    catCard(rep, "#1F3A63", "#E7ECF5", CIC.image, "تقرير المدرسة", "نظرة شاملة", schoolReportDialog);
+    catCard(rep, "#0F6E56", "#E3F4EE", CIC.check, "تقارير المعلمين", "تقرير لكل مربٍّ + إرسال على واتسه", teacherReports);
+    catCard(rep, "#C9A24A", "#F7EFD9", CIC.chart, "كشف حالة التقدم", "مفروز بالشعب وملوّن بالفئات", progressExport);
+    catCard(rep, "#534AB7", "#EDEBFA", CIC.half, "لوحة المؤشّرات", "نِسب ورسوم", dashboard);
+    catCard(rep, "#b0375e", "#FBE9EF", CIC.cap, "شهادات شكر المربّين", "للمربّين المتميّزين", thanksCerts);
+    catCard(rep, "#1F3A63", "#E7ECF5", CIC.image, "التقرير الشامل", "كل الأوراق في ملف", comprehensiveReport);
     m.appendChild(rep);
 
     if (MASTER.exact){
-      var ex = h("div", { class: "card" }, '<h2>التحليل الدقيق (التقرير الرسمي)</h2><p class="mut">متاح لأنك استوردت تقريراً بعمودٍ لكل اختبار.</p>');
-      var e1 = h("div", { class: "row" });
-      e1.appendChild(btn("تحليل لكل مادة", "pri", subjectReport));
-      e1.appendChild(btn("على بُعد اختبار واحد", "", almostDone));
-      ex.appendChild(e1);
-      var e2 = h("div", { class: "row" });
-      e2.appendChild(btn("حاسبة «ماذا لو»", "", whatIf));
-      e2.appendChild(btn("تدقيق إحصائية منشورة", "", auditStat));
-      ex.appendChild(e2);
-      var e3 = h("div", { class: "row" });
-      e3.appendChild(btn("كشف «أتمّوا بعض»", "pri", partialReport));
-      e3.appendChild(btn("حالة التقدّم (كل الصيغ)", "", progressExport));
-      ex.appendChild(e3);
+      var ex = h("div", { class: "card" }, '<h2>التحليل الدقيق</h2>');
+      catCard(ex, "#0F6E56", "#E3F4EE", CIC.chart, "تحليل لكل مادة", "المنجز والمتبقّي لكل مادة", subjectReport);
+      catCard(ex, "#C9A24A", "#F7EFD9", CIC.half, "على بُعد اختبار واحد", "القريبون من الإكمال", almostDone);
+      catCard(ex, "#1F3A63", "#E7ECF5", CIC.image, "حاسبة «ماذا لو»", "تقدير أثر إكمال طلاب", whatIf);
+      catCard(ex, "#0b5a43", "#D9F0E6", CIC.checkd, "كشف «أتمّوا بعض»", "مع المواد الناقصة", partialReport);
       m.appendChild(ex);
     }
 
     var fil = h("div", { class: "card" }, '<h2>الفرز والقوائم</h2>');
-    var f1 = h("div", { class: "row" });
-    f1.appendChild(btn("فرز جاهز", "pri", presetFilters));
-    f1.appendChild(btn("فرز مرن", "", flexFilter));
-    fil.appendChild(f1);
-    if (SNAPS.length > 1) fil.appendChild(btn("مقارنة زمنية (تطوّر)", "", timeCompare));
+    catCard(fil, "#0F6E56", "#E3F4EE", CIC.check, "تجهيز كشف مخصّص", "اختر الأعمدة (الاسم/الهاتف/الهوية…)", flexFilter);
+    catCard(fil, "#1F3A63", "#E7ECF5", CIC.chart, "فرز جاهز", "قوائم سريعة", presetFilters);
+    if (SNAPS.length > 1) catCard(fil, "#534AB7", "#EDEBFA", CIC.half, "مقارنة وتطوّر", "مقارنة زمنية بين الاستيرادات", timeCompare);
     m.appendChild(fil);
 
     var tools = h("div", { class: "card" }, '<h2>أدوات</h2>');
@@ -1207,7 +1173,8 @@
     var STW = { done: "تم التسليم", tried: "تمت المحاولة", none: "لا توجد محاولات", na: "غير منطبق" };
     var cols = ["م", "الشعبة", "اسم الطالب"].concat(subs).concat(["الحالة"]);
     var rows = [], i = 0;
-    MASTER.sections.forEach(function(sec){ sec.students.forEach(function(s){ i++;
+    var ORD = { none: 0, some: 1, all: 2 };
+    MASTER.sections.forEach(function(sec){ sec.students.slice().sort(function(a, b){ return (ORD[a.status] - ORD[b.status]) || normAr(a.name).localeCompare(normAr(b.name)); }).forEach(function(s){ i++;
       var byS = {}; (s.exStates || []).forEach(function(e){ byS[e.sub] = e.state; });
       var row = { "م": arNum(i), "الشعبة": sec.label, "اسم الطالب": s.name };
       subs.forEach(function(sb){ row[sb] = STW[byS[sb]] || "—"; });
