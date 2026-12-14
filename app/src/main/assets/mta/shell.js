@@ -189,6 +189,12 @@
     function chip(val, label){ var b = h("button", { class: "chip" + (fmt === val ? " on" : ""), style: "border-radius:18px;padding:7px 13px;font-family:inherit;font-weight:600;border:1px solid #e0e5ec;background:" + (fmt === val ? "#0F6E56" : "#EEF1F5") + ";color:" + (fmt === val ? "#fff" : "#334") }, label); b.onclick = function(){ fmt = val; pset("repPhoneFmt", val); [].forEach.call(chips.children, function(x){ x.style.background = "#EEF1F5"; x.style.color = "#334"; }); b.style.background = "#0F6E56"; b.style.color = "#fff"; }; return b; }
     chips.appendChild(chip("inline", "متجاورة بفاصل /")); chips.appendChild(chip("stacked", "كلٌّ في سطر"));
     c.appendChild(chips);
+    var hp = pget("hidePhones", "") === "1";
+    var hpWrap = h("label", { style: "display:flex;align-items:center;gap:9px;margin-bottom:10px;font-size:13px;color:#334" });
+    var hpBox = h("input", { type: "checkbox", style: "width:18px;height:18px" }); hpBox.checked = hp;
+    hpBox.onchange = function(){ pset("hidePhones", hpBox.checked ? "1" : ""); };
+    hpWrap.appendChild(hpBox); hpWrap.appendChild(h("span", null, "إخفاء أرقام الهواتف في المخرجات (للصور المنشورة للطلبة)"));
+    c.appendChild(hpWrap);
     c.appendChild(h("div", { class: "lbl", style: "font-size:12px;color:#1F3A63;font-weight:700;margin:2px 0 6px" }, "سطر اعتماد إضافي في المخرجات (اختياري)"));
     var cr = h("input", { value: pget("repCredit", ""), placeholder: "اتركه فارغاً — ويظهر مربّي الشعبة تلقائياً", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:10px" });
     cr.oninput = function(){ pset("repCredit", cr.value); };

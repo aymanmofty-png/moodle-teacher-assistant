@@ -1035,11 +1035,16 @@
         var r = parseAssessment(res);
         if (!r.examCols.length){ alert("لم أتعرّف على أعمدة الاختبارات (القيم المتوقّعة: تم التسليم / تمت المحاولة / لا توجد محاولات). تأكد أنك اخترت صفّ العناوين الصحيح."); return; }
         if (!r.sections.length){ alert("لم أجد بيانات طلاب. تأكد من ربط عمود الاسم."); return; }
-        mergeSections(r.sections, r.months);
-        var ns = r.sections.reduce(function(a, s){ return a + s.students.length; }, 0);
-        var mlbl = r.months.map(function(m){ return MONTH_LABEL[m] || ""; }).filter(Boolean).join("، ");
-        toast("أُضيف " + arNum(r.sections.length) + " شعبة (" + arNum(ns) + " طالباً" + (mlbl ? " • " + mlbl : "") + "). الإجمالي " + arNum(MASTER.sections.length) + " شعبة");
-        drawAdmin();
+        function proceed(){
+          mergeSections(r.sections, r.months);
+          var ns = r.sections.reduce(function(a, s){ return a + s.students.length; }, 0);
+          var mlbl = r.months.map(function(m){ return monLabel(m); }).filter(Boolean).join("، ");
+          toast("تمّ " + arNum(r.sections.length) + " شعبة (" + arNum(ns) + " طالباً" + (mlbl ? " • " + mlbl : "") + ").");
+          drawAdmin();
+        }
+        var overlap = (r.months || []).filter(function(mm){ return MASTER && MASTER.months && MASTER.months.indexOf(mm) > -1; });
+        if (overlap.length){ modal("اختبار موجود مسبقاً", h("div", null, '<p class="mut">يوجد مسبقاً: <b>' + esc(overlap.map(function(mm){ return monLabel(mm); }).join("، ")) + '</b>. هل تريد تحديث نتائجه بالكشف الجديد؟</p>'), [{ t: "تحديث النتائج", pri: true, fn: proceed }, { t: "إلغاء" }]); }
+        else proceed();
       }
     });
   }
@@ -1367,6 +1372,11 @@
       uni.appendChild(pairBtn("✉ واتساب موحّد للكل", "#1F3A63", function(){ bulkWa(sec.students.filter(hasPhone), sec, unifiedMsg); }));
       uni.appendChild(pairBtn("✉ SMS موحّد للكل", "#8A4B12", function(){ bulkSms(sec.students, sec, unifiedMsg); }));
       hd.appendChild(uni);
+      var ckg = ckOf(sec);
+      var grp = h("div", { style: "display:flex;gap:8px;margin-top:8px" });
+      grp.appendChild(pairBtn("↗ فتح مجموعة الشعبة", "#128C7E", function(){ var u = PREF.get("waGroup_" + ckg, ""); if (!u){ var v = prompt("الصق رابط مجموعة واتساب لهذه الشعبة:"); if (v && v.trim()){ PREF.set("waGroup_" + ckg, v.trim()); u = v.trim(); } else return; } if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u, "_blank"); }));
+      grp.appendChild(pairBtn("⚙ تعيين الرابط", "#8a949e", function(){ var v = prompt("رابط مجموعة واتساب لهذه الشعبة:", PREF.get("waGroup_" + ckg, "")); if (v != null){ PREF.set("waGroup_" + ckg, v.trim()); toast("حُفظ رابط المجموعة"); } }));
+      hd.appendChild(grp);
       hd.appendChild(btn("✎ تعديل القوالب والمتغيّرات", "wide", function(){ go("msgtpl"); }));
       host.appendChild(hd);
       var fc = h("div", { class: "card" });

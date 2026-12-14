@@ -187,6 +187,12 @@
   };
   /* تصدير تقرير جدولي بكل الصيغ من تعريف واحد */
   MTAX.reportExport = function(cfg){
+    try {
+      if (PREF.get("hidePhones", "") === "1" && cfg.telCol){
+        cfg.cols = (cfg.cols || []).filter(function(c){ return c !== cfg.telCol; });
+        cfg.telCol = null;
+      }
+    } catch(e){}
     var fileBase = cfg.fileBase || cfg.title || "تقرير";
     function txt(){
       var out = (cfg.title || "") + (cfg.sub ? "\n" + cfg.sub : "") + "\n\n";
