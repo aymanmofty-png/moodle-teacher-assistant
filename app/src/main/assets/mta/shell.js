@@ -294,4 +294,12 @@
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else setTimeout(boot, 60);
+
+  /* زر الرجوع العلوي: إن لم يكن هناك سجلّ تنقّل، يعود للوحة الرئيسية بدل ألّا يفعل شيئاً */
+  function robustBack(){
+    try { if (window.NAV && NAV.length){ var p = NAV.pop(); if (p){ go(p.s, p.a, true); return; } } } catch(e){}
+    try { go(role() === "teacher" ? "myschool" : "dash"); } catch(e){ try { go("dash"); } catch(_){} }
+  }
+  function wireBack(){ var bb = document.getElementById("bBack"); if (bb){ bb.onclick = robustBack; } }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function(){ setTimeout(wireBack, 200); }); else setTimeout(wireBack, 200);
 })();

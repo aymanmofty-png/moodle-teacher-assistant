@@ -220,24 +220,34 @@
     });
   };
 
-  /* قالب شهادة احترافي موحّد */
+  /* قالب شهادة فاخر بزخارف العلم — ٣ تصاميم */
+  MTAX.CERT_DESIGNS = { book: "كتاب المعرفة", tools: "أدوات العلم", books: "كتب وريشة" };
+  function cCap(c, cd, w){ return '<svg width="' + w + '" height="' + (w * 0.72) + '" viewBox="0 0 130 94"><path d="M28 44 L65 58 L102 44 V64 Q65 80 28 64 Z" fill="' + cd + '"/><polygon points="65,8 124,32 65,56 6,32" fill="' + c + '"/><path d="M124 32 V66" stroke="' + c + '" stroke-width="2.5" fill="none"/><path d="M124 66 l-5 16 h10 z" fill="' + c + '"/><circle cx="124" cy="66" r="4" fill="' + c + '"/></svg>'; }
+  function cBook(c, cd, w){ return '<svg width="' + w + '" height="' + (w * 0.62) + '" viewBox="0 0 120 74"><path d="M60 16 C44 6 22 6 8 12 V62 C22 56 44 56 60 66 Z" fill="' + c + '"/><path d="M60 16 C76 6 98 6 112 12 V62 C98 56 76 56 60 66 Z" fill="' + cd + '"/><path d="M60 16 V66" stroke="#fff" stroke-width="1.5" opacity=".7"/>' + [20, 28, 36, 44].map(function(y){ return '<path d="M16 ' + y + ' C30 ' + (y - 4) + ' 46 ' + (y - 4) + ' 54 ' + y + '" stroke="#fff" stroke-width="1" fill="none" opacity=".5"/><path d="M66 ' + y + ' C74 ' + (y - 4) + ' 90 ' + (y - 4) + ' 104 ' + y + '" stroke="#fff" stroke-width="1" fill="none" opacity=".5"/>'; }).join("") + '</svg>'; }
+  function cPencils(c, cd, w){ return '<svg width="' + w + '" height="' + w + '" viewBox="0 0 96 96"><path d="M26 86 h44 l-4 -34 h-36 z" fill="' + c + '"/>' + [[40, -12], [50, -4], [60, -16], [55, -8]].map(function(p){ return '<g transform="rotate(' + p[1] + ' ' + p[0] + ' 60)"><rect x="' + (p[0] - 3) + '" y="20" width="6" height="36" fill="' + cd + '"/><polygon points="' + (p[0] - 3) + ',20 ' + (p[0] + 3) + ',20 ' + p[0] + ',12" fill="' + c + '"/></g>'; }).join("") + '</svg>'; }
+  function cStack(c, cd, w){ return '<svg width="' + w + '" height="' + (w * 0.62) + '" viewBox="0 0 96 60"><rect x="14" y="42" width="68" height="12" rx="2" fill="' + c + '"/><rect x="20" y="30" width="60" height="12" rx="2" fill="' + cd + '"/><rect x="16" y="18" width="64" height="12" rx="2" fill="' + c + '"/></svg>'; }
   MTAX.certHtml = function(o){
-    var S2 = o.S2;
-    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '</head><body style="margin:0">' +
-      '<div dir="rtl" style="font-family:Tahoma,Arial;background:' + S2.soft + ';padding:30px;box-sizing:border-box;width:100%">' +
-      '<div style="position:relative;background:#fff;border:3px solid ' + S2.pri + ';border-radius:22px;padding:34px 26px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.08)">' +
-      '<div style="position:absolute;top:10px;left:10px;right:10px;bottom:10px;border:1px solid rgba(0,0,0,.08);border-radius:16px"></div>' +
-      '<div style="position:relative">' +
-      '<div style="font-size:50px;line-height:1">' + (o.badge || '🏅') + '</div>' +
-      '<div style="font-size:15px;letter-spacing:2px;color:' + S2.acc + ';font-weight:700;margin-top:6px">' + esc(o.heading || 'شهادة تقدير') + '</div>' +
-      '<div style="width:70px;height:3px;background:' + S2.pri + ';margin:12px auto;border-radius:2px"></div>' +
-      (o.sub ? '<div style="font-size:15px;color:' + S2.ink + '">' + esc(o.sub) + '</div>' : '') +
-      '<div style="font-size:32px;font-weight:900;color:' + S2.pri + ';margin:10px 0">' + esc(o.name) + '</div>' +
-      (o.body ? '<div style="font-size:17px;color:' + S2.ink + ';line-height:1.9;max-width:600px;margin:0 auto">' + o.body + '</div>' : '') +
-      '<div style="margin-top:28px;display:flex;justify-content:space-between;align-items:flex-end;font-size:14px;color:' + S2.ink + '">' +
-      '<div style="text-align:center;min-width:140px"><div style="font-weight:700">' + esc(o.sign || '') + '</div><div style="border-top:1px solid ' + S2.acc + ';margin-top:5px;padding-top:4px;color:' + S2.acc + '">' + esc(o.signRole || '') + '</div></div>' +
-      '<div style="color:' + S2.acc + '">' + esc(o.date || '') + '</div>' +
-      '</div></div></div></div></body></html>';
+    var d = PREF.get("certDesign", "book");
+    var SCH = { book: { c: "#6f2038", cd: "#8a3350", gold: "#C9A24A", page: "#fdf8f9" }, tools: { c: "#0f6e56", cd: "#12836a", gold: "#C9A24A", page: "#f8fcfa" }, books: { c: "#1b2b4d", cd: "#2a3f6b", gold: "#C9A24A", page: "#fbfcff" } }[d] || { c: "#6f2038", cd: "#8a3350", gold: "#C9A24A", page: "#fdf8f9" };
+    var c = SCH.c, gold = SCH.gold;
+    var motif = d === "tools" ? cCap(c, gold, 112) : d === "books" ? cBook(c, SCH.cd, 118) : cBook(c, SCH.cd, 128);
+    var corners = "";
+    if (d === "tools") corners = '<div style="position:absolute;bottom:18px;right:26px">' + cPencils(gold, c, 86) + '</div><div style="position:absolute;bottom:14px;left:24px">' + cBook(c, SCH.cd, 100) + '</div>';
+    if (d === "books") corners = '<div style="position:absolute;bottom:16px;left:0;right:0;text-align:center">' + cStack(c, gold, 104) + '</div>';
+    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '<style>*{box-sizing:border-box}</style></head><body style="margin:0">' +
+      '<div dir="rtl" style="font-family:Tahoma,Arial;background:#eef1f3;padding:26px;width:100%">' +
+      '<div style="max-width:1000px;margin:0 auto;background:' + SCH.page + ';border:3px solid ' + c + ';border-radius:10px;box-shadow:inset 0 0 0 4px #fff, inset 0 0 0 5.5px ' + gold + ', 0 12px 30px rgba(0,0,0,.1);padding:30px 56px;text-align:center;position:relative;min-height:520px;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
+      corners +
+      '<div style="position:relative">' + motif + '</div>' +
+      '<div style="font-size:30px;font-weight:800;color:' + c + ';margin-top:10px">' + esc(o.heading || 'شهادة تقدير') + '</div>' +
+      '<div style="display:flex;align-items:center;gap:10px;margin:10px 0"><span style="width:70px;height:1px;background:' + gold + '"></span><span style="color:' + gold + ';font-size:16px">❖</span><span style="width:70px;height:1px;background:' + gold + '"></span></div>' +
+      (o.sub ? '<div style="font-size:15px;color:#51515a">' + esc(o.sub) + '</div>' : '') +
+      '<div style="font-size:38px;font-weight:900;color:' + c + ';margin:8px 0">' + esc(o.name) + '</div>' +
+      (o.body ? '<div style="font-size:17px;color:#2b2b33;line-height:1.9;max-width:640px;margin:0 auto">' + o.body + '</div>' : '') +
+      '<div style="margin-top:30px;display:flex;justify-content:space-between;align-items:flex-end;width:100%;max-width:720px;font-size:14px;color:#2b2b33">' +
+      '<div style="color:#6a6a72">' + esc(o.date || '') + '</div>' +
+      '<div style="text-align:center;min-width:160px"><div style="font-weight:800;font-size:17px;color:' + c + '">' + esc(o.sign || '') + '</div><div style="border-top:1.5px solid ' + gold + ';margin-top:5px;padding-top:4px;color:#6a6a72">' + esc(o.signRole || '') + '</div></div>' +
+      '</div></div></div></body></html>';
   };
 
   /* ---------- طبقة استيراد موحّدة: اختيار صفّ العناوين وربط الأعمدة يدوياً ---------- */
