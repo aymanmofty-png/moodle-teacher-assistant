@@ -214,6 +214,7 @@
     });
     MASTER.sections = Object.keys(byKey).map(function(k){ return byKey[k]; });
     MASTER.at = Date.now(); MASTER.exact = true; MASTER.official = true;
+    try { dedupeStudents(); } catch(e){}
     applyMonth(); saveMaster(); pushSnapshot();
   }
   /* تجميع لكل مادة: مصفوفة الشعب × المواد + إجمالي المدرسة لكل مادة */
@@ -437,9 +438,10 @@
     m.appendChild(fil);
 
     var tools = h("div", { class: "card" }, '<h2>أدوات</h2>');
+    tools.appendChild(btn("🧹 البيانات والتصفير (إزالة التكرار / تصفير)", "pri wide", dataToolsMenu));
     var t1 = h("div", { class: "row" });
-    t1.appendChild(btn("استيراد ككشوف هواتف", "", importAsPhones));
     t1.appendChild(btn("مربّو الشعب", "", murabbiEditor));
+    t1.appendChild(btn("المعلمون والشعب", "", teachersEditor));
     tools.appendChild(t1);
     var t2 = h("div", { class: "row" });
     t2.appendChild(btn("نسخة احتياطية", "", backup));
@@ -820,8 +822,10 @@
       catCard(cert, "#0F6E56", "#E3F4EE", CIC.star, "شهادات تشجيع — المنجزون بعضاً", arNum(some.length) + " طالب", function(){ certsFor(sec, "some"); });
       catCard(cert, "#C9A24A", "#FFF4D6", CIC.starG, "بطاقات تحفيز — لم يحاولوا", arNum(none.length) + " طالب", function(){ certsFor(sec, "none"); });
       host.appendChild(cert);
-      var more = h("div", { class: "card" }, '<h2>التقرير المصوّر</h2>');
-      catCard(more, "#1F3A63", "#E7ECF5", CIC.image, "التقرير المصوّر للشعبة", "صورة A4 فاخرة", function(){ var S2 = ACHIEVE_THEMES[PREF.get("repTheme", "أخضر")] || ACHIEVE_THEMES["أخضر"]; MTAX.pagedImages([teacherReportHtml(sec, S2)], safeFile("تقرير_" + sec.label), "تقرير " + sec.label, 1100); });
+      var more = h("div", { class: "card" }, '<h2>التقرير المصوّر وجهات الاتصال</h2>');
+      catCard(more, "#1F3A63", "#E7ECF5", CIC.image, "التقرير المصوّر للشعبة", "صورة A4 فاخرة", function(){ MTAX.pagedImages([premiumReportHtml(sec)], safeFile("تقرير_" + sec.label), "تقرير " + sec.label, 860); });
+      var wa = h("button", { style: "display:flex;align-items:center;justify-content:center;gap:9px;width:100%;background:#25D366;color:#fff;border:0;border-radius:12px;padding:13px;font-size:14px;font-weight:800;font-family:inherit;margin-top:4px" }, "📲 أضف طلاب الشعبة إلى الواتساب");
+      wa.onclick = function(){ addToWhatsapp([sec], sec.label); }; more.appendChild(wa);
       host.appendChild(more);
     }
     render();
@@ -1295,22 +1299,120 @@
     opts.forEach(function(o){ var b = h("button", { class: "chip" }, o); b.onclick = function(){ chosen = o; [].forEach.call(cr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); }; cr.appendChild(b); });
     body.appendChild(cr);
     var note = h("textarea", { rows: 3, placeholder: "ملاحظة (اختياري)", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:9px;font-family:inherit" }); body.appendChild(note);
-    modal("نتيجة الاتصال", body, [{ t: "حفظ", pri: true, fn: function(){ var lg = callLog(); lg.push({ sid: s.sid, name: s.name, sec: sec.label, res: chosen || "—", note: note.value.trim(), at: Date.now() }); PREF.set("callLog", JSON.stringify(lg.slice(-500))); toast("حُفظ في سجلّ المكالمات"); } }, { t: "إلغاء" }]);
+    modal("نتيجة الاتصال", body, [{ t: "حفظ", pri: true, fn: function(){ var lg = callLog(); lg.push({ sid: s.sid, name: s.name, sec: sec.label, res: chosen || "—", note: note.value.trim(), at: Date.now() }); PREF.set("callLog", JSON.stringify(lg.slice(-500))); if (chosen === "رقم خاطئ") setWrong(s, true); toast("حُفظ في سجلّ المكالمات"); } }, { t: "إلغاء" }]);
   }
   function stBadge(s){ return s.status === "all" ? '<span style="color:#1e7d34">●</span>' : s.status === "some" ? '<span style="color:#9a6a00">◐</span>' : '<span style="color:#c0392b">○</span>'; }
   function callLink(phone){ var p = String(phone || "").split(/[\/،,]/)[0].replace(/\s/g, ""); return p; }
+  /* ===== الرقم الخاطئ + بحث الأقارب ===== */
+  function nameToks(x){ return normAr(String(x || "")).split(/\s+/).filter(Boolean); }
+  function wrongKey(s){ return (s.sid || "") + "|" + normAr(s.name); }
+  function isWrong(s){ try { return !!JSON.parse(PREF.get("wrongPhones", "{}"))[wrongKey(s)]; } catch(e){ return false; } }
+  function setWrong(s, v){ try { var w = JSON.parse(PREF.get("wrongPhones", "{}")); if (v) w[wrongKey(s)] = 1; else delete w[wrongKey(s)]; PREF.set("wrongPhones", JSON.stringify(w)); } catch(e){} }
+  function findRelatives(student){
+    var toks = nameToks(student.name); if (toks.length < 2 || !MASTER) return [];
+    var out = [], last = toks[toks.length - 1];
+    MASTER.sections.forEach(function(sec){ (sec.students || []).forEach(function(o){
+      if (o === student || normAr(o.name) === normAr(student.name)) return;
+      var ph = phoneStr(o); if (ph === "—" || isWrong(o)) return;
+      var ot = nameToks(o.name), shared = 0; for (var i = 1; i < toks.length; i++){ if (ot.indexOf(toks[i]) > -1) shared++; }
+      if (shared > 0) out.push({ o: o, sec: sec, ph: ph, score: shared, fam: (last && ot.indexOf(last) > -1) ? 1 : 0 });
+    }); });
+    out.sort(function(a, b){ return (b.score - a.score) || (b.fam - a.fam); });
+    return out.slice(0, 15);
+  }
+  function relativeSearch(sec, s){
+    var rel = findRelatives(s);
+    var body = h("div", null, '<p class="mut">أقارب محتملون لـ<b>' + esc(s.name) + '</b> (يشاركونه الأب/الجد/العائلة) ولديهم أرقام:</p>');
+    if (!rel.length){ body.appendChild(h("p", { class: "mut" }, "لم أجد أقارب بأرقام في المدرسة.")); modal("بحث عن قريب محتمل", body, [{ t: "إغلاق" }]); return; }
+    var wrap = h("div", { style: "max-height:56vh;overflow:auto" });
+    rel.forEach(function(r){
+      var row = h("div", { style: "border:1px solid var(--line);border-radius:10px;padding:9px;margin-bottom:7px" });
+      row.innerHTML = '<b style="font-size:13.5px">' + esc(r.o.name) + '</b> <span class="mut" style="font-size:12px">— ' + esc(r.sec.label) + (r.fam ? ' • نفس العائلة' : '') + '</span><div dir=ltr style="color:#0F6E56;font-weight:700;font-size:13px;margin-top:2px">' + esc(r.ph) + '</div>';
+      var act = h("div", { class: "row", style: "gap:6px;margin-top:6px" });
+      act.appendChild(btn("استخدم لهذا الطالب", "sm pri", function(){ MTAX.setFix(s.sid, s.name, r.ph); setWrong(s, false); toast("حُفظ الرقم على " + s.name); if (CUR && CUR.s) go(CUR.s, CUR.a); }));
+      act.appendChild(btn("واتساب", "sm", function(){ MTAX.waSend(r.ph, studentMsg(sec, s)); }));
+      act.appendChild(btn("اتصال", "sm", function(){ var u = "tel:" + callLink(r.ph); if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); }));
+      row.appendChild(act); wrap.appendChild(row);
+    });
+    body.appendChild(wrap); modal("بحث عن قريب محتمل", body, [{ t: "إغلاق" }]);
+  }
+  /* ===== أضف إلى الواتساب (VCF بالمقدمتين) ===== */
+  function addToWhatsapp(sections, fileLabel){
+    var lines = [], cnt = 0;
+    sections.forEach(function(sec){ (sec.students || []).forEach(function(s){ var nums = phoneList(s); if (!nums.length) return;
+      lines.push("BEGIN:VCARD", "VERSION:3.0", "N:;ط." + (s.name || "") + " " + sec.label + ";;;", "FN:ط." + (s.name || "") + " " + sec.label);
+      nums.forEach(function(num){ var d = String(num).replace(/\D/g, "").replace(/^0+/, ""); if (d && d.indexOf("97") !== 0){ lines.push("TEL;TYPE=CELL:+972" + d, "TEL;TYPE=CELL:+970" + d); } else if (d){ lines.push("TEL;TYPE=CELL:+" + d); } });
+      lines.push("END:VCARD"); cnt++;
+    }); });
+    if (!cnt){ toast("لا طلاب بأرقام في هذا النطاق"); return; }
+    var b64 = btoa(unescape(encodeURIComponent(lines.join("\r\n"))));
+    if (window.MTA && MTA.saveFile){ MTA.saveFile(safeFile("جهات_" + (fileLabel || "الطلاب")) + ".vcf", "text/vcard", b64); modal("تم إنشاء جهات الاتصال", h("div", null, '<p class="mut">حُفظ ملف <b>' + arNum(cnt) + '</b> جهة اتصال في التنزيلات. افتحه من هناك واختر «استيراد» ليظهروا في هاتفك وواتسابك (كل رقم بمقدمتَي 972 و970).</p>'), [{ t: "حسناً" }]); }
+    else toast("التصدير يعمل داخل التطبيق");
+  }
+  /* ===== تصفير البيانات + إزالة التكرار ===== */
+  function dedupeStudents(){ if (!MASTER) return 0; var removed = 0;
+    MASTER.sections.forEach(function(sec){ var by = {}, keep = [];
+      (sec.students || []).forEach(function(s){ var k = normAr(s.name); var o = by[k];
+        if (o){ if (!o.sid && s.sid) o.sid = s.sid; if (s.exByMonth){ o.exByMonth = o.exByMonth || {}; for (var m in s.exByMonth){ if (!o.exByMonth[m]) o.exByMonth[m] = s.exByMonth[m]; } } removed++; }
+        else { by[k] = s; keep.push(s); } });
+      sec.students = keep; });
+    if (removed){ try { applyMonth(); } catch(e){} saveMaster(); }
+    return removed;
+  }
+  function clearPhones(){ if (!confirm("تصفير كل أرقام الطلاب؟")) return; MTAX.phoneFix = {}; MTAX.savePhoneFix(); PREF.set("wrongPhones", "{}"); toast("صُفّرت الأرقام"); drawAdmin(); }
+  function clearMurabbiAll(){ if (!confirm("تصفير المربّين وأرقامهم؟")) return; Object.keys(MURABBI).forEach(function(k){ delete MURABBI[k]; }); Object.keys(MURABBI_PH).forEach(function(k){ delete MURABBI_PH[k]; }); saveMurabbi(); saveMurabbiPh(); toast("صُفّر المربّون"); drawAdmin(); }
+  function clearTeachersAll(){ if (!confirm("تصفير المعلمين وأكوادهم؟")) return; TEACHERS.length = 0; saveTeachers(); toast("صُفّر المعلمون"); drawAdmin(); }
+  function clearStudentsAll(){ if (!confirm("حذف كل الطلاب والاختبارات؟")) return; MASTER = null; try { DB.set("statusMaster", null); } catch(e){} SNAPS.length = 0; saveSnaps(); toast("حُذفت الكشوف"); drawAdmin(); }
+  function resetAllData(){ if (!confirm("إعادة ضبط كامل: حذف الطلاب والأرقام والمربّين والمعلمين؟ (تبقى إعداداتك)")) return; MASTER = null; try { DB.set("statusMaster", null); } catch(e){} SNAPS.length = 0; saveSnaps(); MTAX.phoneFix = {}; MTAX.savePhoneFix(); PREF.set("wrongPhones", "{}"); Object.keys(MURABBI).forEach(function(k){ delete MURABBI[k]; }); Object.keys(MURABBI_PH).forEach(function(k){ delete MURABBI_PH[k]; }); saveMurabbi(); saveMurabbiPh(); TEACHERS.length = 0; saveTeachers(); toast("تمّت إعادة الضبط الكامل"); drawAdmin(); }
+  function dataToolsMenu(){
+    modal("البيانات والتصفير", h("div", null, '<p class="mut">تصفير قاعدة محدّدة أو الكل. إعداداتك (المدرسة/القوالب) تبقى.</p>'), [
+      { t: "إزالة تكرار الطلاب", pri: true, fn: function(){ var n = dedupeStudents(); alert(n ? ("أُزيل " + arNum(n) + " طالباً مكرّراً.") : "لا تكرار."); drawAdmin(); } },
+      { t: "صفّر الهواتف", fn: clearPhones }, { t: "صفّر المربّين", fn: clearMurabbiAll },
+      { t: "صفّر المعلمين", fn: clearTeachersAll }, { t: "صفّر الطلاب والاختبارات", fn: clearStudentsAll },
+      { t: "إعادة ضبط كامل", fn: resetAllData }, { t: "إغلاق" }
+    ]);
+  }
+  /* ===== التقرير المصوّر الفاخر ===== */
+  function premiumReportHtml(sec){
+    var st = stats(sec), rows = schoolRows(), rank = 0; for (var i = 0; i < rows.length; i++){ if (rows[i]["الشعبة"] === sec.label){ rank = i + 1; break; } }
+    var none = sec.students.filter(function(s){ return s.status === "none"; }), some = sec.students.filter(function(s){ return s.status === "some"; }), all = sec.students.filter(function(s){ return s.status === "all"; });
+    var sj = teacherSubject(), mur = murabbiOf(sec) || "—", sch = schoolName() || "", exl = (MASTER.months && MASTER.months.length > 1) ? (monLabel(activeMonth()) || "") : "";
+    var crest = '<svg width="22" height="22" viewBox="0 0 24 24"><path fill="#C9A24A" d="M12 2l2.5 6.5L21 9l-5 4.5L17.5 21 12 17l-5.5 4L8 13.5 3 9l6.5-.5z"/></svg>';
+    function tile(b, s2, bg, c){ return '<div style="flex:1;border-radius:16px;padding:16px 8px;text-align:center;background:' + bg + '"><b style="font-size:30px;font-weight:800;display:block;color:' + c + '">' + b + '</b><span style="font-size:12px;color:#55616d">' + s2 + '</span></div>'; }
+    function catc(b, s2, bg){ return '<div style="flex:1;border-radius:16px;padding:15px;color:#fff;background:' + bg + '"><b style="font-size:27px;font-weight:800;display:block">' + b + '</b><span style="font-size:12px;opacity:.95">' + s2 + '</span></div>'; }
+    var someRows = some.map(function(s){ return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #f1f4f7;font-size:14px"><span style="font-weight:700;color:#17202a">' + esc(s.name) + '</span><span style="color:#9a6a00;font-weight:700">' + esc((s.exStates || []).filter(function(e){ return e.state !== ST_DONE && e.state !== ST_NA; }).map(function(e){ return e.sub; }).join("، ") || "—") + '</span><span dir=ltr style="color:#5b6773;font-size:12.5px">' + esc(phoneStr(s)) + '</span></div>'; }).join("");
+    var noneRows = none.map(function(s){ return '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f4f7;font-size:14px"><span style="font-weight:700;color:#17202a">' + esc(s.name) + '</span><span dir=ltr style="color:#b0375e;font-weight:600">' + esc(phoneStr(s)) + '</span></div>'; }).join("");
+    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '<style>*{margin:0;box-sizing:border-box;font-family:sans-serif}</style></head><body style="margin:0;background:#fff;width:860px">' +
+      '<div style="background:linear-gradient(135deg,#0F6E56,#0b5a46);color:#fff;padding:28px 34px 20px">' +
+      '<div style="display:flex;align-items:center;gap:9px;font-size:15px;opacity:.95">' + crest + esc(sch) + '</div>' +
+      '<div style="font-size:29px;font-weight:800;margin-top:12px">تقرير متابعة الشعبة — ' + esc(sec.label) + '</div>' +
+      '<div style="font-size:15px;opacity:.93;margin-top:5px">' + (sj ? 'مادة ' + esc(sj) + ' · ' : '') + (exl ? esc(exl) + ' · ' : '') + 'مربّي الشعبة: ' + esc(mur) + '</div>' +
+      '<div style="height:4px;background:linear-gradient(90deg,#C9A24A,#ead18a,#C9A24A);margin-top:16px;border-radius:2px"></div></div>' +
+      '<div style="padding:24px 34px">' +
+      '<div style="display:flex;gap:12px;margin-bottom:18px">' + tile(arNum(st.comp) + "٪", "الإكمال", "#E3F4EE", "#0F6E56") + tile(arNum(st.att) + "٪", "المحاولة", "#E7ECF5", "#1F3A63") + tile(rank ? arNum(rank) : "—", "الترتيب", "#F7EFD9", "#9c7a1e") + tile(arNum(sec.students.length), "الطلاب", "#EDEBFA", "#534AB7") + '</div>' +
+      '<div style="display:flex;gap:12px;margin-bottom:20px">' + catc(arNum(none.length), "لم يحاولوا نهائياً", "linear-gradient(135deg,#b0375e,#c85178)") + catc(arNum(some.length), "أتمّوا بعض المواد", "linear-gradient(135deg,#C9A24A,#ddb96a)") + catc(arNum(all.length), "أكملوا جميع المواد", "linear-gradient(135deg,#0F6E56,#148468)") + '</div>' +
+      (some.length ? '<div style="background:#fff;border:1px solid #eef1f5;border-radius:16px;padding:16px;margin-bottom:16px"><div style="font-size:15px;font-weight:800;color:#9c7a1e;margin-bottom:8px">أتمّوا بعض المواد — والمتبقّي عليهم</div>' + someRows + '</div>' : '') +
+      (none.length ? '<div style="background:#fff;border:1px solid #eef1f5;border-radius:16px;padding:16px"><div style="font-size:15px;font-weight:800;color:#b0375e;margin-bottom:8px">بحاجة متابعة عاجلة (لم يحاولوا)</div>' + noneRows + '</div>' : '') +
+      '</div>' +
+      '<div style="text-align:center;color:#8a949e;font-size:13px;padding:8px">مربّي الشعبة: ' + esc(mur) + '</div>' +
+      '<div style="background:#13324A;color:#fff;text-align:center;padding:13px;font-size:13px">' + esc(sch) + ' · ' + new Date().toLocaleDateString("ar") + '</div></body></html>';
+  }
   function stuActions(sec, s){
     var t = h("div", { class: "row", style: "gap:5px;flex-wrap:wrap;margin-top:4px" });
     var ph = phoneStr(s);
     t.appendChild(btn("نسخ", "sm", function(){ var info = s.name + " — " + sec.label + " — " + ph + "\n" + studentMsg(sec, s); if (MTAX.copy(info)) toast("نُسخ"); }));
     t.appendChild(btn("✎ رقم", "sm", function(){ MTAX.editPhone(s.sid, s.name, function(){ queuePhonePending(s, sec); if (CUR && CUR.s) go(CUR.s, CUR.a); }); }));
-    if (ph !== "—"){
-      var nums = phoneList(s);
-      nums.forEach(function(num, idx){ t.appendChild(btn("واتساب" + (nums.length > 1 ? " " + arNum(idx + 1) : ""), "sm pri", function(){ MTAX.waSend(num, studentMsg(sec, s)); })); });
-      t.appendChild(btn("+" + MTAX.waPrefix(), "sm", function(){ var o = MTAX.waPrefix() === "972" ? "970" : "972"; MTAX.setWaPrefix(o); toast("المقدمة الآن +" + o); if (CUR && CUR.s) go(CUR.s, CUR.a); }));
+    var nums = phoneList(s);
+    if (nums.length && !isWrong(s)){
+      nums.forEach(function(num, idx){ var step = 0; t.appendChild(btn("واتساب" + (nums.length > 1 ? " " + arNum(idx + 1) : ""), "sm pri", function(){ var base = MTAX.waPrefix(); var pre = (step % 2 === 0) ? base : (base === "972" ? "970" : "972"); step++; MTAX.waSend(num, studentMsg(sec, s), pre); toast("فُتح بمقدمة +" + pre + (step === 1 ? " — اضغط ثانيةً للأخرى" : "")); })); });
       nums.forEach(function(num, idx){ t.appendChild(btn("SMS" + (nums.length > 1 ? " " + arNum(idx + 1) : ""), "sm", function(){ var u = "sms:" + num + "?body=" + encodeURIComponent(studentMsg(sec, s)); if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); })); });
       nums.forEach(function(num, idx){ t.appendChild(btn("اتصال" + (nums.length > 1 ? " " + arNum(idx + 1) : ""), "sm", function(){ var u = "tel:" + num; if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u); callResult(sec, s); })); });
-    } else t.appendChild(h("span", { class: "mut", style: "font-size:12px;align-self:center" }, "بلا رقم"));
+      t.appendChild(btn("رقم خاطئ", "sm", function(){ setWrong(s, true); toast("عُلّم الرقم خاطئاً"); if (CUR && CUR.s) go(CUR.s, CUR.a); }));
+    } else {
+      t.appendChild(h("span", { class: "mut", style: "font-size:12px;align-self:center" }, isWrong(s) ? "رقم خاطئ" : "بلا رقم"));
+      t.appendChild(btn("🔎 بحث عن قريب", "sm pri", function(){ relativeSearch(sec, s); }));
+      if (isWrong(s)) t.appendChild(btn("إلغاء الخطأ", "sm", function(){ setWrong(s, false); if (CUR && CUR.s) go(CUR.s, CUR.a); }));
+    }
     return t;
   }
   function stuRow(sec, s, showSec){
@@ -1388,6 +1490,11 @@
       grp.appendChild(pairBtn("↗ فتح مجموعة الشعبة", "#128C7E", function(){ var u = PREF.get("waGroup_" + ckg, ""); if (!u){ var v = prompt("الصق رابط مجموعة واتساب لهذه الشعبة:"); if (v && v.trim()){ PREF.set("waGroup_" + ckg, v.trim()); u = v.trim(); } else return; } if (window.MTA && MTA.openUrl) MTA.openUrl(u); else window.open(u, "_blank"); }));
       grp.appendChild(pairBtn("⚙ تعيين الرابط", "#8a949e", function(){ var v = prompt("رابط مجموعة واتساب لهذه الشعبة:", PREF.get("waGroup_" + ckg, "")); if (v != null){ PREF.set("waGroup_" + ckg, v.trim()); toast("حُفظ رابط المجموعة"); } }));
       hd.appendChild(grp);
+      var waWrap = h("div", { style: "margin-top:8px" });
+      var waBtn = h("button", { style: "display:flex;align-items:center;justify-content:center;gap:9px;width:100%;background:#25D366;color:#fff;border:0;border-radius:12px;padding:12px;font-size:13.5px;font-weight:800;font-family:inherit" }, "📲 أضف طلاب الشعبة إلى الواتساب");
+      waBtn.onclick = function(){ addToWhatsapp([sec], sec.label); }; waWrap.appendChild(waBtn);
+      if (role() !== "teacher"){ var waAll = h("button", { style: "display:flex;align-items:center;justify-content:center;gap:8px;width:100%;background:#fff;color:#128C7E;border:2px solid #25D366;border-radius:12px;padding:10px;font-size:13px;font-weight:800;font-family:inherit;margin-top:8px" }, "📲 أضف كل طلاب المدرسة إلى الواتساب"); waAll.onclick = function(){ addToWhatsapp(MASTER.sections, "كل_المدرسة"); }; waWrap.appendChild(waAll); }
+      hd.appendChild(waWrap);
       hd.appendChild(btn("✎ تعديل القوالب والمتغيّرات", "wide", function(){ go("msgtpl"); }));
       host.appendChild(hd);
       var fc = h("div", { class: "card" });
