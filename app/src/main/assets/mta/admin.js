@@ -265,6 +265,39 @@
   function ckOf(sec){ return sec.canonKey || secCanon(sec.grade, sec.section); }
   function secRank(sec){ var p = String(ckOf(sec)).split("|"); var g = parseInt(p[0], 10), n = parseInt(p[1], 10); return [isNaN(g) ? 999 : g, isNaN(n) ? 999 : n]; }
   function sortSections(){ if (!MASTER || !MASTER.sections) return; MASTER.sections.sort(function(a, b){ var ra = secRank(a), rb = secRank(b); return (ra[0] - rb[0]) || (ra[1] - rb[1]) || normAr(a.label || "").localeCompare(normAr(b.label || "")); }); }
+  var UNMATCHED = [];
+  function bestCandidate(u){
+    if (!MASTER) return null;
+    var fam = famUnit(u.toks || []), um = meaningfulToks(u.toks || []).slice(1), best = null, bestScore = -1;
+    MASTER.sections.forEach(function(sec){ sec.students.forEach(function(s){
+      var st = nameToks(s.name); if (famUnit(st) !== fam) return;
+      var sm = meaningfulToks(st).slice(1), shared = 0; um.forEach(function(tk){ if (sm.indexOf(tk) > -1) shared++; });
+      var score = shared * 10 + (st[0] === (u.toks || [])[0] ? 3 : 0) + (uniqNums(s).length ? 0 : 2);
+      if (score > bestScore){ bestScore = score; best = { s: s, sec: sec, shared: shared }; }
+    }); });
+    return best;
+  }
+  function applyMatch(u, cand){ if (!cand) return false; try { MTAX.setFix(cand.s.sid, cand.s.name, u.phs); clearWrong(cand.s); u._done = true; return true; } catch(e){ return false; } }
+  function matchUnmatchedScreen(){
+    var list = UNMATCHED.filter(function(u){ return !u._done; });
+    var body = h("div", null, '<p class="mut">أرقام لم تُطابَق تلقائياً. لكل رقم أقرب طالب مرشّح — اضغط «طابِق» لإسناده، أو «طابِق الكل» للمرشّحين الأقوياء.</p>');
+    if (!list.length){ body.appendChild(h("p", { class: "mut" }, "لا يوجد أرقام غير مطابقة.")); modal("مطابقة الأرقام", body, [{ t: "إغلاق" }]); return; }
+    var wrap = h("div", { style: "max-height:56vh;overflow:auto" });
+    list.forEach(function(u){
+      var cand = bestCandidate(u);
+      var row = h("div", { style: "border:1px solid var(--line);border-radius:10px;padding:9px;margin-bottom:7px" });
+      row.innerHTML = '<b style="font-size:13.5px">' + esc(u.name) + '</b><div dir=ltr style="color:#0F6E56;font-weight:700;font-size:12.5px">' + esc(u.phs) + '</div>' + (cand ? '<div class="mut" style="font-size:12.5px;margin-top:3px">المرشّح: <b>' + esc(cand.s.name) + '</b> — ' + esc(cand.sec.label) + (cand.shared ? ' • قرابة قوية' : ' • نفس العائلة') + '</div>' : '<div style="font-size:12.5px;margin-top:3px;color:#b0375e">لا مرشّح من نفس العائلة</div>');
+      var act = h("div", { class: "row", style: "gap:6px;margin-top:6px" });
+      if (cand) act.appendChild(btn("طابِق", "sm pri", function(){ if (applyMatch(u, cand)){ toast("طُوبِق على " + cand.s.name); row.remove(); } }));
+      act.appendChild(btn("تجاهل", "sm", function(){ u._done = true; row.remove(); }));
+      row.appendChild(act); wrap.appendChild(row);
+    });
+    body.appendChild(wrap);
+    modal("مطابقة الأرقام (" + arNum(list.length) + ")", body, [
+      { t: "✓ طابِق الكل (المرشّحون الأقوياء)", pri: true, fn: function(){ var n = 0; list.forEach(function(u){ if (u._done) return; var c = bestCandidate(u); if (c && c.shared > 0 && applyMatch(u, c)) n++; }); try { if (window.PHONEDIR && PHONEDIR.reset) PHONEDIR.reset(); } catch(e){} alert("طُوبِق " + arNum(n) + " رقماً على المرشّحين الأقوياء."); drawAdmin(); } },
+      { t: "إغلاق", fn: function(){ try { if (window.PHONEDIR && PHONEDIR.reset) PHONEDIR.reset(); } catch(e){} drawAdmin(); } }
+    ]);
+  }
   function importAux(){
     MTAX.importMap({
       title: "استيراد الأسماء والأرقام", pick: "اختر كشفاً فيه أرقام الطلاب و/أو أسماء المربّين", mapKey: "map_aux",
@@ -285,7 +318,7 @@
         var pr = [], nm = 0, seen = {};
         res.sheets.forEach(function(sh){ res.rowsOf(sh.rows).forEach(function(r){
           var phs = [r.phone1, r.phone2, r.phone3].map(function(x){ return String(x == null ? "" : x).replace(/\s/g, ""); }).filter(function(x){ return x && x.replace(/\D/g, "").length >= 6; });
-          if (phs.length){ pr.push({ ids: [digits(r.sid), digits(r.nid)].filter(Boolean), nk: nmKey(r.name), toks: nameToks(r.name), phs: phs.join(" / ") }); }
+          if (phs.length){ pr.push({ ids: [digits(r.sid), digits(r.nid)].filter(Boolean), nk: nmKey(r.name), name: clean(r.name) || "(بلا اسم)", toks: nameToks(r.name), phs: phs.join(" / "), matched: false }); }
           var mn = clean(r.murabbi);
           if (isMurabbiName(mn)){ var ck = secCanon(r.grade || r.section, r.section); if (ck.indexOf("?") < 0){ var sg2 = "m:" + ck; if (!seen[sg2]){ seen[sg2] = 1; if (MURABBI[ck] !== mn){ MURABBI[ck] = mn; } if (r.mphone) MURABBI_PH[ck] = String(r.mphone).replace(/\s/g, ""); nm++; } } }
         }); });
@@ -297,14 +330,18 @@
           for (var i = 0; i < pr.length; i++){ var x = pr[i]; if ((sd && x.ids.indexOf(sd) > -1) || (snk && x.nk && x.nk === snk)){ hit = x; break; } }
           /* 2) مطابقة الاسم المختصر داخل الكامل بنفس العائلة والاسم الأول */
           if (!hit && stoks.length >= 2){ for (var j = 0; j < pr.length; j++){ var y = pr[j]; var yt = y.toks || []; if (yt.length >= 2 && yt[0] === stoks[0] && famUnit(yt) === sfam && (isSubseq(yt, stoks) || isSubseq(stoks, yt))){ hit = y; break; } } }
-          if (hit){ try { MTAX.setFix(s.sid, s.name, hit.phs); np++; } catch(e){} }
+          if (hit){ try { MTAX.setFix(s.sid, s.name, hit.phs); np++; hit.matched = true; } catch(e){} }
         }); }); }
-        unmatched = pr.length - np;
+        UNMATCHED = pr.filter(function(p){ return !p.matched && (p.toks || []).length; });
+        unmatched = UNMATCHED.length;
         try { saveMurabbi(); saveMurabbiPh(); } catch(e){}
         try { if (window.PHONEDIR && PHONEDIR.reset) PHONEDIR.reset(); } catch(e){}
         if (!pr.length && !nm){ alert("لم أجد أرقاماً أو أسماء مربّين. في شاشة الربط اختر عمود «جوال الطالب» يدوياً."); return; }
-        alert("تم الدمج:\n• طابقتُ أرقام " + arNum(np) + " طالب على كشفك الرسمي" + (unmatched > 0 ? "\n• " + arNum(unmatched) + " رقم بلا مطابقة (هوية/اسم مختلف)" : "") + "\n• " + arNum(nm) + " مربّي\nمحفوظة دائماً وغير محتسبة اختباراً." + (np === 0 && pr.length ? "\n\nتنبيه: لم يتطابق أي رقم — تأكد أن «رقم الطالب/الهوية» أو الأسماء متطابقة بين الكشفين." : ""));
-        drawAdmin();
+        var msg = h("div", null, '<p style="line-height:1.9">تمّ الدمج:<br>• طابقتُ أرقام <b>' + arNum(np) + '</b> طالب على كشفك الرسمي.' + (unmatched > 0 ? '<br>• <b>' + arNum(unmatched) + '</b> رقم بلا مطابقة (هوية/اسم مختلف).' : '') + '<br>• <b>' + arNum(nm) + '</b> مربّي.<br><span class="mut">محفوظة دائماً وغير محتسبة اختباراً.</span></p>');
+        var acts = [{ t: "حسناً", pri: true, fn: function(){ drawAdmin(); } }];
+        if (unmatched > 0) acts.unshift({ t: "🔎 طابِق غير المطابقين (" + arNum(unmatched) + ")", fn: function(){ matchUnmatchedScreen(); } });
+        modal("نتيجة الاستيراد", msg, acts);
+        return;
       }
     });
   }
@@ -421,7 +458,7 @@
     m.appendChild(sum);
 
     var rep = h("div", { class: "card" }, '<h2>التقارير</h2>');
-    catCard(rep, "#1F3A63", "#E7ECF5", CIC.image, "تقرير المدرسة", "نظرة شاملة", schoolReportDialog);
+    catCard(rep, "#1F3A63", "#E7ECF5", CIC.image, "تقرير نسب المعلمين", "ترتيب الشعب — جدول فاخر", schoolReportDialog);
     catCard(rep, "#0F6E56", "#E3F4EE", CIC.check, "تقارير المعلمين", "تقرير لكل مربٍّ + إرسال على واتسه", teacherReports);
     catCard(rep, "#C9A24A", "#F7EFD9", CIC.chart, "كشف حالة التقدم", "مفروز بالشعب وملوّن بالفئات", progressExport);
     catCard(rep, "#534AB7", "#EDEBFA", CIC.half, "لوحة المؤشّرات", "نِسب ورسوم", dashboard);
@@ -480,25 +517,9 @@
     return rows;
   }
   function schoolReportDialog(){
-    var fmt = "image", theme = PREF.get("repTheme2", "royal"), hide = false;
-    var body = h("div", null, '<p class="mut">ترتيب الشعب + تفصيل «لم يحاولوا» و«أتمّوا بعض».</p>');
-    body.appendChild(h("p", { class: "mut", style: "margin:2px 0" }, "الصيغة:"));
-    var fr = h("div", { class: "row", style: "flex-wrap:wrap" });
-    var themeWrap = h("div");
-    function syncTheme(){ themeWrap.style.display = (fmt === "image") ? "block" : "none"; }
-    [["image","صورة فاخرة"],["xlsx","Excel"],["pdf","PDF"]].forEach(function(k){ var b = h("button", { class: "chip" + (fmt === k[0] ? " on" : "") }, k[1]); b.onclick = function(){ fmt = k[0]; [].forEach.call(fr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); syncTheme(); }; fr.appendChild(b); });
-    body.appendChild(fr);
-    themeWrap.appendChild(h("p", { class: "mut", style: "margin:8px 0 2px" }, "التنسيق:"));
-    var cr = h("div", { class: "row", style: "flex-wrap:wrap;gap:7px" });
-    Object.keys(REPORT_THEMES).forEach(function(k){ var th = REPORT_THEMES[k]; var b = h("button", { class: "chip" + (theme === k ? " on" : ""), style: "border:2px solid " + th.h1 + ";color:" + th.h1 }, th.name); b.onclick = function(){ theme = k; [].forEach.call(cr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); }; cr.appendChild(b); });
-    themeWrap.appendChild(cr);
-    var chk = h("label", { style: "display:flex;align-items:center;gap:8px;font-size:14px;margin-top:8px" });
-    var cb = h("input", { type: "checkbox" }); cb.onchange = function(){ hide = cb.checked; }; chk.appendChild(cb); chk.appendChild(document.createTextNode("بلا أرقام")); themeWrap.appendChild(chk);
-    body.appendChild(themeWrap); syncTheme();
-    modal("تقرير المدرسة", body, [
-      { t: "أنشئ", pri: true, fn: function(){ if (fmt === "image"){ PREF.set("repTheme2", theme); MTAX.pagedImages([schoolPremiumHtml({ theme: theme, hidePhones: hide })], "تقرير_المدرسة", "تقرير المدرسة", 1240); } else makeSchoolReport(fmt, theme); } },
-      { t: "إلغاء" }
-    ]);
+    unifiedExport({ baseName: "تقرير_نسب_المعلمين", title: "تقرير نسب المعلمين", phones: false,
+      bodies: function(t){ return rankingBodies(t); },
+      excel: function(){ makeSchoolReport("xlsx", PREF.get("repTheme2", "royal")); } });
   }
   function makeSchoolReport(fmt, theme){
     var rows = schoolRows(), tot = schoolTotals();
@@ -823,7 +844,7 @@
       var all = sec.students.filter(function(s){ return s.status === "all"; });
       var didS = sj ? sec.students.filter(function(s){ return didSubject(s, sj); }) : all;
       var cat = h("div", { class: "card" }, '<h2>التقارير حسب الفئة</h2>');
-      catCard(cat, "#0F6E56", "#E3F4EE", CIC.chart, "كشف حالة التقدم", "صورة فاخرة (٥ تنسيقات) · PDF/Excel", function(){ modal("كشف حالة التقدم", h("div", null, '<p class="mut">اختر المخرَج:</p>'), [{ t: "🖼️ صورة فاخرة", pri: true, fn: function(){ premiumExport(function(o){ return premiumReportHtml(sec, o); }, "كشف_التقدم_" + sec.label, "كشف التقدم " + sec.label); } }, { t: "📄 PDF / Excel / نسخ", fn: function(){ progressReport(sec); } }, { t: "إغلاق" }]); });
+      catCard(cat, "#0F6E56", "#E3F4EE", CIC.chart, "كشف حالة التقدم", "فاخر · ٥ تنسيقات · صورة/PDF/إكسل", function(){ unifiedExport({ baseName: "كشف_التقدم_" + sec.label, title: "كشف التقدم " + sec.label, bodies: function(t, hide){ return sectionBodies(sec, t, hide); }, excel: function(){ progressReport(sec); } }); });
       catCard(cat, "#0F6E56", "#E3F4EE", CIC.check, "أنجزوا " + (sj ? "مادتك" : "الكل"), arNum(didS.length) + " طالب", function(){ catExport(sec, "أنجزوا " + (sj || "الكل"), didS, false); });
       catCard(cat, "#0b5a43", "#D9F0E6", CIC.checkd, "أتمّوا جميع المواد", arNum(all.length) + " طالب", function(){ catExport(sec, "أتمّوا جميع المواد", all, false); });
       catCard(cat, "#C9A24A", "#F7EFD9", CIC.half, "أتمّوا بعض المواد + الناقص", arNum(some.length) + " طالب", function(){ catExport(sec, "أتمّوا بعض المواد", some, true); });
@@ -836,7 +857,7 @@
       catCard(cert, "#C9A24A", "#FFF4D6", CIC.starG, "بطاقات تحفيز — لم يحاولوا", arNum(none.length) + " طالب", function(){ certsFor(sec, "none"); });
       host.appendChild(cert);
       var more = h("div", { class: "card" }, '<h2>التقرير المصوّر وجهات الاتصال</h2>');
-      catCard(more, "#1F3A63", "#E7ECF5", CIC.image, "التقرير المصوّر للشعبة", "٥ تنسيقات فاخرة", function(){ premiumExport(function(o){ return premiumReportHtml(sec, o); }, "تقرير_" + sec.label, "تقرير " + sec.label); });
+      catCard(more, "#1F3A63", "#E7ECF5", CIC.image, "التقرير المصوّر للشعبة", "٥ تنسيقات فاخرة · صفحات مستقلة", function(){ unifiedExport({ baseName: "تقرير_" + sec.label, title: "تقرير " + sec.label, bodies: function(t, hide){ return sectionBodies(sec, t, hide); } }); });
       var wa = h("button", { style: "display:flex;align-items:center;justify-content:center;gap:9px;width:100%;background:#25D366;color:#fff;border:0;border-radius:12px;padding:13px;font-size:14px;font-weight:800;font-family:inherit;margin-top:4px" }, "📲 أضف طلاب الشعبة إلى الواتساب");
       wa.onclick = function(){ addToWhatsapp([sec], sec.label); }; more.appendChild(wa);
       host.appendChild(more);
@@ -941,26 +962,15 @@
     printPdf(html, "تقرير المدرسة الشامل");
   }
   function comprehensiveReport(){
-    var theme = PREF.get("repTheme2", "royal"), hide = false;
-    var body = h("div", null, '<p class="mut">تقرير شامل فاخر: ترتيب الشعب + «لم يحاولوا» + «أتمّوا بعض مع المواد الناقصة».</p>');
-    var cr = h("div", { class: "row", style: "flex-wrap:wrap;gap:7px;margin:6px 0" });
-    Object.keys(REPORT_THEMES).forEach(function(k){ var th = REPORT_THEMES[k]; var b = h("button", { class: "chip" + (theme === k ? " on" : ""), style: "border:2px solid " + th.h1 + ";color:" + th.h1 }, th.name); b.onclick = function(){ theme = k; [].forEach.call(cr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); }; cr.appendChild(b); });
-    body.appendChild(cr);
-    var chk = h("label", { style: "display:flex;align-items:center;gap:8px;font-size:14px" }); var cb = h("input", { type: "checkbox" }); cb.onchange = function(){ hide = cb.checked; }; chk.appendChild(cb); chk.appendChild(document.createTextNode("بلا أرقام")); body.appendChild(chk);
-    modal("التقرير الشامل", body, [
-      { t: "🖼️ صورة فاخرة", pri: true, fn: function(){ PREF.set("repTheme2", theme); MTAX.pagedImages([schoolPremiumHtml({ theme: theme, hidePhones: hide })], "التقرير_الشامل", "التقرير الشامل", 1240); } },
-      { t: "PDF", fn: function(){ PREF.set("repTheme2", theme); MTAX.makePdf(schoolPremiumHtml({ theme: theme, hidePhones: hide }), "التقرير_الشامل", "التقرير الشامل"); } },
-      { t: "Excel", fn: function(){
-        var rows = schoolRows(), tot = schoolTotals();
-        var rankRows = rows.concat([{ "م": "", "الشعبة": "المدرسة", "مربي الشعبة": "", "أتمّوا الجميع": arNum(tot.all), "أتمّوا البعض": arNum(tot.some), "لم يحاولوا": arNum(tot.none), "عدد الطلاب": arNum(tot.total), "نسبة المحاولة": arNum(tot.att) + "%", "نسبة الإكمال": arNum(tot.comp) + "%", __lvl: "" }]);
-        var none = allStudents().filter(function(s){ return s.status === "none"; });
+    unifiedExport({ baseName: "التقرير_الشامل", title: "التقرير الشامل",
+      bodies: function(t, hide){ return comprehensiveBodies(t, hide); },
+      excel: function(){
+        var none = allStudents().filter(function(s){ return s.status === "none"; }), some = allStudents().filter(function(s){ return s.status === "some"; });
         exportMultiSheet("التقرير الشامل", [
-          { name: "ترتيب الشعب", cols: REP_COLS, rows: rankRows, rowColor: function(r){ return r.__lvl; } },
-          { name: "لم يحاولوا", cols: LIST_COLS, rows: listRows(none), rowColor: secColorFn(none) }
+          { name: "لم يحاولوا", cols: LIST_COLS, rows: listRows(none), rowColor: secColorFn(none) },
+          { name: "أتمّوا بعض", cols: LIST_COLS, rows: listRows(some), rowColor: secColorFn(some) }
         ]);
-      } },
-      { t: "إلغاء" }
-    ]);
+      } });
   }
 
   /* =========================================================================
@@ -1419,6 +1429,7 @@
   function dataToolsMenu(){
     modal("البيانات والتصفير", h("div", null, '<p class="mut">تصفير قاعدة محدّدة أو الكل. إعداداتك (المدرسة/القوالب) تبقى.</p>'), [
       { t: "إزالة تكرار الطلاب", pri: true, fn: function(){ var n = dedupeStudents(); alert(n ? ("أُزيل " + arNum(n) + " طالباً مكرّراً.") : "لا تكرار."); drawAdmin(); } },
+      { t: "🔎 مطابقة أرقام لم تُطابَق" + (UNMATCHED.filter(function(u){ return !u._done; }).length ? " (" + arNum(UNMATCHED.filter(function(u){ return !u._done; }).length) + ")" : ""), fn: matchUnmatchedScreen },
       { t: "صفّر الهواتف", fn: clearPhones }, { t: "صفّر المربّين", fn: clearMurabbiAll },
       { t: "صفّر المعلمين", fn: clearTeachersAll }, { t: "صفّر الطلاب والاختبارات", fn: clearStudentsAll },
       { t: "إعادة ضبط كامل", fn: resetAllData }, { t: "إغلاق" }
@@ -1446,18 +1457,95 @@
   function repTiles(cells){ return '<table style="width:100%;border-collapse:separate;border-spacing:10px 0;margin-bottom:16px"><tr>' + cells.map(function(c){ return '<td width="' + Math.floor(100 / cells.length) + '%" style="background:' + c[2] + ';border-radius:14px;padding:14px 4px;text-align:center"><div style="font-size:25px;font-weight:800;color:' + c[3] + '">' + c[0] + '</div><div style="font-size:11.5px;color:#55616d">' + c[1] + '</div></td>'; }).join("") + '</tr></table>'; }
   function repCats(none, some, all, t){ function cell(n, l, bg){ return '<td width="33%" style="background:' + bg + ';border-radius:14px;padding:14px;color:#fff;text-align:center"><div style="font-size:24px;font-weight:800">' + arNum(n) + '</div><div style="font-size:11.5px;opacity:.95">' + l + '</div></td>'; } return '<table style="width:100%;border-collapse:separate;border-spacing:9px 0;margin-bottom:18px"><tr>' + cell(none, "لم يحاولوا", "#b0375e") + cell(some, "أتمّوا بعض", t.gold === "#94a3b8" ? "#8a94a3" : "#C9A24A") + cell(all, "أكملوا الجميع", "#0F6E56") + '</tr></table>'; }
   function missStr(s){ return (s.exStates || []).filter(function(e){ return e.state !== ST_DONE && e.state !== ST_NA; }).map(function(e){ return e.sub; }).join("، ") || "—"; }
-  function phoneTd(s){ var u = uniqNums(s).map(phDisp); return '<td style="padding:7px 8px;text-align:center;font-size:12px;color:#1669c0" dir="ltr">' + (u.length ? u.join("<br>") : "—") + '</td>'; }
-  function listBlockT(title, titleColor, list, showMiss, hidePhones){
-    if (!list.length) return "";
-    var rows = list.map(function(it){ var s = it.stu;
-      var miss = (showMiss && s.status === "some") ? ' <span style="color:#9a6a00;font-size:12.5px">(' + esc(missStr(s)) + ')</span>' : '';
-      var phHtml = "";
-      if (!hidePhones){ var u = uniqNums(s).map(phDisp); phHtml = u.length ? ' <span dir="ltr" style="color:#1669c0;font-size:12.5px;font-weight:600">' + esc(u.join(" / ")) + '</span>' : ' <span style="color:#b0375e;font-size:12.5px">بلا رقم</span>'; }
-      return '<div style="font-size:14.5px;padding:7px 2px;border-bottom:1px solid #eef1f5;display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-weight:700;color:#17202a">' + esc(it.label) + miss + '</span><span style="white-space:nowrap">' + phHtml + '</span></div>';
-    }).join("");
-    return '<div style="margin-top:14px"><div style="font-size:15.5px;font-weight:800;color:' + titleColor + ';margin-bottom:4px">' + title + ' (' + arNum(list.length) + ')</div>' + rows + '</div>';
-  }
   function mkItems(list){ return list.map(function(s){ return { stu: s, label: s.name }; }); }
+  /* ===== أشرطة فواصل ملوّنة + صفوف ===== */
+  function catBand(title, color){ return '<div style="background:' + color + ';color:#fff;font-weight:800;font-size:15.5px;padding:10px 16px;border-radius:12px;margin:18px 0 8px;box-shadow:0 2px 7px rgba(0,0,0,.14)">' + title + '</div>'; }
+  function secBand(t, label, mur){ return '<div style="background:linear-gradient(135deg,' + t.h1 + ',' + t.h2 + ');color:#fff;padding:13px 16px;border-radius:14px;margin:26px 0 8px;border-right:7px solid ' + t.gold + '"><div style="font-size:18px;font-weight:800">' + esc(label) + '</div><div style="font-size:12.5px;opacity:.9;margin-top:2px">مربّي الشعبة: ' + esc(mur) + '</div></div>'; }
+  function stuRowHtml(s, label, showMiss, hide){
+    var miss = (showMiss && s.status === "some") ? ' <span style="color:#9a6a00;font-size:12.5px">(' + esc(missStr(s)) + ')</span>' : '';
+    var ph = "";
+    if (!hide){ var u = uniqNums(s).map(phDisp); ph = u.length ? '<span dir="ltr" style="color:#1669c0;font-size:12.5px;font-weight:600">' + esc(u.join(" / ")) + '</span>' : '<span style="color:#b0375e;font-size:12.5px">بلا رقم</span>'; }
+    return '<div style="font-size:14.5px;padding:7px 4px;border-bottom:1px solid #eef1f5;display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-weight:700;color:#17202a">' + esc(label) + miss + '</span><span style="white-space:nowrap">' + ph + '</span></div>';
+  }
+  /* ===== ترقيم الصفحات ===== */
+  function pageHead(t, title, pageNo, total){ return '<div style="background:linear-gradient(135deg,' + t.h1 + ',' + t.h2 + ');color:#fff;padding:16px 26px"><table style="width:100%"><tr><td style="width:36px;vertical-align:middle">' + repCrest(t.gold) + '</td><td style="vertical-align:middle"><div style="font-size:12px;opacity:.9">' + esc(schoolName() || "") + '</div><div style="font-size:19px;font-weight:800;margin-top:1px">' + esc(title) + '</div></td>' + (total > 1 ? '<td style="text-align:left;font-size:13px;opacity:.92;white-space:nowrap;vertical-align:middle">صفحة ' + arNum(pageNo) + ' / ' + arNum(total) + '</td>' : '') + '</tr></table><div style="height:3px;background:linear-gradient(90deg,' + t.gold + ',' + t.goldSoft + ',' + t.gold + ');margin-top:10px;border-radius:2px"></div></div>'; }
+  function paginate(segs, budget, top, topCost){
+    var pages = [], cur = [], used = 0;
+    if (top){ cur.push(top); used = topCost || 0; }
+    for (var i = 0; i < segs.length; i++){ var s = segs[i];
+      if (s.type === "band" || s.type === "section"){ var nx = segs[i + 1]; var need = s.cost + (nx ? nx.cost : 0); if (used + need > budget && cur.length){ pages.push(cur.join("")); cur = []; used = 0; } }
+      else { if (used + s.cost > budget && cur.length){ pages.push(cur.join("")); cur = []; used = 0; } }
+      cur.push(s.html); used += s.cost;
+    }
+    if (cur.length) pages.push(cur.join(""));
+    return pages.length ? pages : [top || ""];
+  }
+  function wrapBodies(t, title, footMid, pages){ var n = pages.length; return pages.map(function(content, i){ return pageHead(t, title, i + 1, n) + '<div style="padding:18px 26px;background:' + t.soft + '">' + content + '</div>' + repFoot(t, i === n - 1 ? footMid : ""); }); }
+  /* ===== بناء مقاطع تقرير الشعبة ===== */
+  function segsSection(sec, t, hide){
+    var st = stats(sec), rows = schoolRows(), rank = 0; for (var i = 0; i < rows.length; i++){ if (rows[i]["الشعبة"] === sec.label){ rank = i + 1; break; } }
+    var none = sec.students.filter(function(s){ return s.status === "none"; }), some = sec.students.filter(function(s){ return s.status === "some"; });
+    var sj = teacherSubject(), mur = murabbiOf(sec) || "—", exl = (MASTER.months && MASTER.months.length > 1) ? (monLabel(activeMonth()) || "") : "";
+    var subLine = (sj ? 'مادة ' + esc(sj) + ' · ' : '') + (exl ? esc(exl) + ' · ' : '') + 'مربّي الشعبة: ' + esc(mur);
+    var top = '<div style="font-size:13.5px;color:#55616d;margin-bottom:10px">' + subLine + '</div>' +
+      repTiles([[arNum(st.comp) + "٪", "الإكمال", "#E3F4EE", "#0F6E56"], [arNum(st.att) + "٪", "المحاولة", "#E7ECF5", "#1F3A63"], [rank ? arNum(rank) : "—", "الترتيب", "#F7EFD9", "#9c7a1e"], [arNum(sec.students.length), "الطلاب", "#EDEBFA", "#534AB7"]]) +
+      repCats(none.length, some.length, sec.students.length - none.length - some.length, t);
+    var segs = [];
+    if (none.length){ segs.push({ type: "band", cost: 2.3, html: catBand("بحاجة متابعة — لم يحاولوا (" + arNum(none.length) + ")", "#b0375e") }); none.forEach(function(s){ segs.push({ type: "row", cost: 1, html: stuRowHtml(s, s.name, false, hide) }); }); }
+    if (some.length){ segs.push({ type: "band", cost: 2.3, html: catBand("أتمّوا بعض المواد — والمتبقّي عليهم (" + arNum(some.length) + ")", "#9a6a00") }); some.forEach(function(s){ segs.push({ type: "row", cost: 1, html: stuRowHtml(s, s.name, true, hide) }); }); }
+    if (!none.length && !some.length) segs.push({ type: "row", cost: 1, html: '<p style="color:#0F6E56;text-align:center;padding:16px;font-size:16px;font-weight:700">كل الطلاب أكملوا جميع المواد 🎉</p>' });
+    return { top: top, topCost: 14, segs: segs, title: "تقرير متابعة الشعبة — " + sec.label, footMid: "مربّي الشعبة: " + mur };
+  }
+  function sectionBodies(sec, t, hide){ var sp = segsSection(sec, t, hide); return wrapBodies(t, sp.title, sp.footMid, paginate(sp.segs, 44, sp.top, sp.topCost)); }
+  function sectionOneHtml(sec, t, hide){ var sp = segsSection(sec, t, hide); var content = sp.top + sp.segs.map(function(s){ return s.html; }).join(""); return repShell(t, pageHead(t, sp.title, 1, 1) + '<div style="padding:18px 26px;background:' + t.soft + '">' + content + '</div>' + repFoot(t, sp.footMid)); }
+  /* ===== التقرير الشامل: حسب الشعبة (لم يحاولوا + أتمّوا بعض) ===== */
+  function comprehensiveBodies(t, hide){
+    var segs = [];
+    MASTER.sections.forEach(function(sec){
+      var none = sec.students.filter(function(s){ return s.status === "none"; }), some = sec.students.filter(function(s){ return s.status === "some"; });
+      if (!none.length && !some.length) return;
+      segs.push({ type: "section", cost: 3.5, html: secBand(t, sec.label, murabbiOf(sec) || "—") });
+      if (none.length){ segs.push({ type: "band", cost: 2.3, html: catBand("لم يحاولوا (" + arNum(none.length) + ")", "#b0375e") }); none.forEach(function(s){ segs.push({ type: "row", cost: 1, html: stuRowHtml(s, s.name, false, hide) }); }); }
+      if (some.length){ segs.push({ type: "band", cost: 2.3, html: catBand("أتمّوا بعض المواد — والمتبقّي عليهم (" + arNum(some.length) + ")", "#9a6a00") }); some.forEach(function(s){ segs.push({ type: "row", cost: 1, html: stuRowHtml(s, s.name, true, hide) }); }); }
+    });
+    if (!segs.length) segs.push({ type: "row", cost: 1, html: '<p style="text-align:center;padding:16px;font-size:16px">لا يوجد طلاب في هاتين الفئتين 🎉</p>' });
+    return wrapBodies(t, "التقرير الشامل", "", paginate(segs, 44, null, 0));
+  }
+  /* ===== تقرير نسب المعلمين: جدول الترتيب فقط ===== */
+  function rankingBodies(t){
+    var rows = schoolRows(), tot = schoolTotals(), per = 24, chunks = [];
+    for (var i = 0; i < rows.length; i += per) chunks.push(rows.slice(i, i + per));
+    if (!chunks.length) chunks = [[]];
+    var n = chunks.length;
+    var head = '<tr style="background:' + t.head + ';color:#fff;font-size:12px"><th style="padding:8px 6px">م</th><th style="padding:8px 10px;text-align:right">الشعبة</th><th style="padding:8px">مربّي الشعبة</th><th style="padding:8px">الطلاب</th><th style="padding:8px">المحاولة</th><th style="padding:8px">الإكمال</th></tr>';
+    return chunks.map(function(ch, ci){
+      var body = "";
+      if (ci === 0) body += repTiles([[arNum(tot.comp) + "٪", "الإكمال", "#E3F4EE", "#0F6E56"], [arNum(tot.att) + "٪", "المحاولة", "#E7ECF5", "#1F3A63"], [arNum(tot.all), "أكملوا", "#F7EFD9", "#9c7a1e"], [arNum(tot.total), "الطلاب", "#EDEBFA", "#534AB7"]]) + '<div style="font-size:15.5px;font-weight:800;color:' + t.h1 + ';margin-bottom:7px">ترتيب الشعب حسب نسبة الإكمال</div>';
+      var trs = ch.map(function(r, k){ var idx = ci * per + k; return '<tr style="background:' + (idx % 2 ? t.stripe : '#fff') + '"><td style="padding:7px 6px;text-align:center;font-weight:700;color:' + t.h1 + ';font-size:12px">' + arNum(idx + 1) + '</td><td style="padding:7px 10px;font-weight:700;color:#17202a;font-size:12.5px">' + esc(r["الشعبة"]) + '</td><td style="padding:7px 8px;color:#5b6773;font-size:12px">' + esc(r["مربي الشعبة"]) + '</td><td style="padding:7px;text-align:center;font-size:12px">' + r["عدد الطلاب"] + '</td><td style="padding:7px;text-align:center;font-size:12px">' + r["نسبة المحاولة"] + '</td><td style="padding:7px;text-align:center;font-weight:800;color:' + t.h1 + ';font-size:12.5px">' + r["نسبة الإكمال"] + '</td></tr>'; }).join("");
+      var totRow = (ci === n - 1) ? '<tr style="background:' + t.foot + ';color:#fff;font-weight:800;font-size:12.5px"><td></td><td style="padding:8px 10px">المدرسة</td><td></td><td style="padding:8px;text-align:center">' + arNum(tot.total) + '</td><td style="padding:8px;text-align:center">' + arNum(tot.att) + '٪</td><td style="padding:8px;text-align:center">' + arNum(tot.comp) + '٪</td></tr>' : '';
+      body += '<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #eef1f5;border-radius:12px;overflow:hidden">' + head + trs + totRow + '</table>';
+      return pageHead(t, "تقرير نسب المعلمين", ci + 1, n) + '<div style="padding:18px 26px;background:' + t.soft + '">' + body + '</div>' + repFoot(t, "");
+    });
+  }
+  /* ===== نافذة التصدير الموحّدة (تنسيق + أرقام → صورة/PDF/إكسل) ===== */
+  function unifiedExport(cfg){
+    var theme = PREF.get("repTheme2", "royal"), hide = false;
+    var body = h("div", null, '<p class="mut">اختر التنسيق ثم الصيغة.</p>');
+    var cr = h("div", { class: "row", style: "flex-wrap:wrap;gap:7px;margin:6px 0 10px" });
+    Object.keys(REPORT_THEMES).forEach(function(k){ var th = REPORT_THEMES[k]; var b = h("button", { class: "chip" + (theme === k ? " on" : ""), style: "border:2px solid " + th.h1 + ";color:" + th.h1 }, th.name); b.onclick = function(){ theme = k; [].forEach.call(cr.children, function(x){ x.classList.remove("on"); }); b.classList.add("on"); }; cr.appendChild(b); });
+    body.appendChild(cr);
+    if (cfg.phones !== false){ var chk = h("label", { style: "display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:4px" }); var cb = h("input", { type: "checkbox" }); cb.onchange = function(){ hide = cb.checked; }; chk.appendChild(cb); chk.appendChild(document.createTextNode("بلا أرقام (حذف أعمدة الهاتف)")); body.appendChild(chk); }
+    var acts = [
+      { t: "🖼️ صورة", pri: true, fn: function(){ PREF.set("repTheme2", theme); var t = REPORT_THEMES[theme]; MTAX.pagedImages(cfg.bodies(t, hide).map(function(b){ return repShell(t, b); }), safeFile(cfg.baseName), cfg.title, 1240); } },
+      { t: "📄 PDF", fn: function(){ PREF.set("repTheme2", theme); var t = REPORT_THEMES[theme]; var bs = cfg.bodies(t, hide); var html = '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '<style>@page{size:A4;margin:0}*{box-sizing:border-box;font-family:sans-serif}body{margin:0}table{border-collapse:collapse}</style></head><body>' + bs.map(function(b, i){ return '<div style="page-break-after:' + (i < bs.length - 1 ? 'always' : 'auto') + '">' + b + '</div>'; }).join("") + '</body></html>'; MTAX.makePdf(html, cfg.baseName, cfg.title); } }
+    ];
+    if (cfg.excel) acts.push({ t: "📊 إكسل", fn: function(){ cfg.excel(hide); } });
+    acts.push({ t: "إغلاق" });
+    modal(cfg.title, body, acts);
+  }
+  /* توافق مع نداءات قديمة */
+  function premiumReportInner(sec, opts){ opts = opts || {}; var t = RTheme(opts); var sp = segsSection(sec, t, !!opts.hidePhones); return pageHead(t, sp.title, 1, 1) + '<div style="padding:18px 26px;background:' + t.soft + '">' + sp.top + sp.segs.map(function(s){ return s.html; }).join("") + '</div>' + repFoot(t, sp.footMid); }
+  function premiumReportHtml(sec, opts){ return repShell(RTheme(opts), premiumReportInner(sec, opts)); }
   function certDesignPicker(){
     var cur = PREF.get("certDesign", "book");
     var body = h("div", null, '<p class="mut">اختر تصميم الشهادة بزخارف العلم:</p>');
@@ -1481,41 +1569,6 @@
     ]);
   }
   function repShell(t, inner){ return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">' + MTAX.VIEWPORT + '<style>*{margin:0;box-sizing:border-box;font-family:sans-serif}table{border-collapse:collapse}</style></head><body style="margin:0;background:#fff;width:100%">' + inner + '</body></html>'; }
-  /* ===== التقرير المصوّر الفاخر للشعبة ===== */
-  function premiumReportInner(sec, opts){
-    opts = opts || {}; var t = RTheme(opts), hide = !!opts.hidePhones;
-    var st = stats(sec), rows = schoolRows(), rank = 0; for (var i = 0; i < rows.length; i++){ if (rows[i]["الشعبة"] === sec.label){ rank = i + 1; break; } }
-    var none = sec.students.filter(function(s){ return s.status === "none"; }), some = sec.students.filter(function(s){ return s.status === "some"; });
-    var sj = teacherSubject(), mur = murabbiOf(sec) || "—", exl = (MASTER.months && MASTER.months.length > 1) ? (monLabel(activeMonth()) || "") : "";
-    var sub = (sj ? 'مادة ' + esc(sj) + ' · ' : '') + (exl ? esc(exl) + ' · ' : '') + 'مربّي الشعبة: ' + esc(mur);
-    return repHead(t, "تقرير متابعة الشعبة — " + sec.label, sub) + '<div style="padding:20px 26px;background:' + t.soft + '">' +
-      repTiles([[arNum(st.comp) + "٪", "الإكمال", "#E3F4EE", "#0F6E56"], [arNum(st.att) + "٪", "المحاولة", "#E7ECF5", "#1F3A63"], [rank ? arNum(rank) : "—", "الترتيب", "#F7EFD9", "#9c7a1e"], [arNum(sec.students.length), "الطلاب", "#EDEBFA", "#534AB7"]]) +
-      repCats(none.length, some.length, sec.students.length - none.length - some.length, t) +
-      '<div style="background:#fff;border-radius:14px;padding:16px;border:1px solid #eef1f5">' +
-      listBlockT("بحاجة متابعة (لم يحاولوا)", "#b0375e", mkItems(none), false, hide) +
-      listBlockT("أتمّوا بعض المواد — والمتبقّي عليهم", "#9a6a00", mkItems(some), true, hide) +
-      (none.length || some.length ? "" : '<p style="color:#55616d;text-align:center;padding:10px">كل الطلاب أكملوا جميع المواد 🎉</p>') +
-      '</div></div>' + repFoot(t, "مربّي الشعبة: " + mur);
-  }
-  function premiumReportHtml(sec, opts){ return repShell(RTheme(opts), premiumReportInner(sec, opts)); }
-  /* ===== التقرير الشامل للمدرسة (فاخر) ===== */
-  function schoolPremiumHtml(opts){
-    opts = opts || {}; var t = RTheme(opts), hide = !!opts.hidePhones;
-    var rows = schoolRows(), tot = schoolTotals();
-    var rankRows = rows.map(function(r, i){ return '<tr style="background:' + (i % 2 ? t.stripe : '#fff') + '"><td style="padding:7px 6px;text-align:center;font-weight:700;color:' + t.h1 + ';font-size:12px">' + arNum(i + 1) + '</td><td style="padding:7px 10px;font-weight:700;color:#17202a;font-size:12.5px">' + esc(r["الشعبة"]) + '</td><td style="padding:7px 8px;color:#5b6773;font-size:12px">' + esc(r["مربي الشعبة"]) + '</td><td style="padding:7px;text-align:center;font-size:12px">' + r["عدد الطلاب"] + '</td><td style="padding:7px;text-align:center;font-size:12px">' + r["نسبة المحاولة"] + '</td><td style="padding:7px;text-align:center;font-weight:800;color:' + t.h1 + ';font-size:12.5px">' + r["نسبة الإكمال"] + '</td></tr>'; }).join("");
-    var rankTbl = '<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #eef1f5;border-radius:12px;overflow:hidden;margin-bottom:18px"><tr style="background:' + t.head + ';color:#fff;font-size:12px"><th style="padding:8px 6px">م</th><th style="padding:8px 10px;text-align:right">الشعبة</th><th style="padding:8px">مربّي الشعبة</th><th style="padding:8px">الطلاب</th><th style="padding:8px">المحاولة</th><th style="padding:8px">الإكمال</th></tr>' + rankRows + '<tr style="background:' + t.foot + ';color:#fff;font-weight:800;font-size:12.5px"><td></td><td style="padding:8px 10px">المدرسة</td><td></td><td style="padding:8px;text-align:center">' + arNum(tot.total) + '</td><td style="padding:8px;text-align:center">' + arNum(tot.att) + '٪</td><td style="padding:8px;text-align:center">' + arNum(tot.comp) + '٪</td></tr></table>';
-    var allNone = [], allSome = [];
-    MASTER.sections.forEach(function(sec){ sec.students.forEach(function(s){ var o = { stu: s, label: s.name + " — " + sec.label }; if (s.status === "none") allNone.push(o); else if (s.status === "some") allSome.push(o); }); });
-    var inner = repHead(t, "التقرير الشامل للمدرسة", "عدد الشعب: " + arNum(rows.length)) + '<div style="padding:20px 26px;background:' + t.soft + '">' +
-      repTiles([[arNum(tot.comp) + "٪", "الإكمال", "#E3F4EE", "#0F6E56"], [arNum(tot.att) + "٪", "المحاولة", "#E7ECF5", "#1F3A63"], [arNum(tot.all), "أكملوا", "#F7EFD9", "#9c7a1e"], [arNum(tot.total), "الطلاب", "#EDEBFA", "#534AB7"]]) +
-      '<div style="font-size:15.5px;font-weight:800;color:' + t.h1 + ';margin-bottom:7px">ترتيب الشعب حسب نسبة الإكمال</div>' + rankTbl +
-      repCats(tot.none, tot.some, tot.all, t) +
-      '<div style="background:#fff;border-radius:14px;padding:16px;border:1px solid #eef1f5">' +
-      listBlockT("لم يحاولوا نهائياً", "#b0375e", allNone, false, hide) +
-      listBlockT("أتمّوا بعض المواد — والمتبقّي عليهم", "#9a6a00", allSome, true, hide) +
-      '</div></div>' + repFoot(t, "");
-    return repShell(t, inner);
-  }
   function stuActions(sec, s){
     var t = h("div", { class: "row", style: "gap:5px;flex-wrap:wrap;margin-top:4px" });
     t.appendChild(btn("نسخ", "sm", function(){ var info = s.name + " — " + sec.label + " — " + phDispStr(s) + "\n" + studentMsg(sec, s); if (MTAX.copy(info)) toast("نُسخ"); }));

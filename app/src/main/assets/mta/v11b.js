@@ -5,10 +5,12 @@ var SCROLLS = {}, GRADE_GUARD = null;
 (function(){
   var _go = go;
   go = function(screen, arg, noPush){
+    var prev = CUR;
     if (CUR) SCROLLS[CUR.s + JSON.stringify(CUR.a || "")] = window.scrollY;
     if (CUR && CUR.s === "mgrade" && GRADE_GUARD && screen !== "mgrade"){ var n = GRADE_GUARD.count(); if (n && confirm("لديك " + arNum(n) + " تعديلات غير محفوظة في التصحيح. أحفظها الآن؟")) GRADE_GUARD.save(); GRADE_GUARD = null; }
+    var sameScreen = prev && prev.s === screen && JSON.stringify(prev.a || "") === JSON.stringify(arg || "");
     var r = _go(screen, arg, noPush);
-    if (noPush){ var k = screen + JSON.stringify(arg || ""), y = SCROLLS[k]; if (y){ [60, 250, 700].forEach(function(t){ setTimeout(function(){ if (CUR && CUR.s === screen) window.scrollTo(0, y); }, t); }); } }
+    if (noPush || sameScreen){ var k = screen + JSON.stringify(arg || ""), y = SCROLLS[k]; if (y){ [0, 50, 150, 320, 650].forEach(function(t){ setTimeout(function(){ if (CUR && CUR.s === screen) window.scrollTo(0, y); }, t); }); } }
     return r;
   };
 })();
