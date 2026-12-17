@@ -266,17 +266,25 @@
   function secRank(sec){ var p = String(ckOf(sec)).split("|"); var g = parseInt(p[0], 10), n = parseInt(p[1], 10); return [isNaN(g) ? 999 : g, isNaN(n) ? 999 : n]; }
   function sortSections(){ if (!MASTER || !MASTER.sections) return; MASTER.sections.sort(function(a, b){ var ra = secRank(a), rb = secRank(b); return (ra[0] - rb[0]) || (ra[1] - rb[1]) || normAr(a.label || "").localeCompare(normAr(b.label || "")); }); }
   var UNMATCHED = [];
+  var CAND_LABEL = { 4: "تطابق رقم الهوية", 3: "نفس الاسم والأب والعائلة", 2: "نفس الاسم الأول ونفس العائلة", 1: "قريب — نفس العائلة" };
   function bestCandidate(u){
     if (!MASTER) return null;
-    var fam = famUnit(u.toks || []), um = meaningfulToks(u.toks || []).slice(1), best = null, bestScore = -1;
+    var ut = u.toks || [], fam = famUnit(ut), um = meaningfulToks(ut), ids = u.ids || [], best = null, bestScore = -1;
     MASTER.sections.forEach(function(sec){ sec.students.forEach(function(s){
-      var st = nameToks(s.name); if (famUnit(st) !== fam) return;
-      var sm = meaningfulToks(st).slice(1), shared = 0; um.forEach(function(tk){ if (sm.indexOf(tk) > -1) shared++; });
-      var score = shared * 10 + (st[0] === (u.toks || [])[0] ? 3 : 0) + (uniqNums(s).length ? 0 : 2);
-      if (score > bestScore){ bestScore = score; best = { s: s, sec: sec, shared: shared }; }
+      var st = nameToks(s.name); if (!famEq(famUnit(st), fam)) return;
+      var idMatch = ids.length && digits(s.sid) && ids.indexOf(digits(s.sid)) > -1;
+      var bothFirst = st[0] && ut[0], firstMatch = bothFirst && tokEq(st[0], ut[0]);
+      if (bothFirst && !firstMatch && !idMatch) return;                   /* اسمان أوّلان مختلفان ← ليس نفسه (ولو تطابق الأب) */
+      var fatherMatch = st.length > 1 && ut.length > 1 && tokEq(st[1], ut[1]);
+      var shared = sharedCount(um, meaningfulToks(st));
+      var lvl = idMatch ? 4 : (firstMatch && fatherMatch) ? 3 : firstMatch ? 2 : (fatherMatch || shared >= 2) ? 1 : 0;
+      if (!lvl) return;
+      var score = lvl * 100 + shared * 10 + (uniqNums(s).length ? 0 : 2);
+      if (score > bestScore){ bestScore = score; best = { s: s, sec: sec, shared: shared, lvl: lvl }; }
     }); });
     return best;
   }
+  function candDetail(cand){ var id = digits(cand.s.sid); return esc(cand.s.name) + ' — ' + esc(cand.sec.label) + (id ? ' — هوية: ' + esc(cand.s.sid) : ''); }
   function applyMatch(u, cand){ if (!cand) return false; try { MTAX.setFix(cand.s.sid, cand.s.name, u.phs); clearWrong(cand.s); u._done = true; return true; } catch(e){ return false; } }
   function matchUnmatchedScreen(){
     var list = UNMATCHED.filter(function(u){ return !u._done; });
@@ -286,7 +294,8 @@
     list.forEach(function(u){
       var cand = bestCandidate(u);
       var row = h("div", { style: "border:1px solid var(--line);border-radius:10px;padding:9px;margin-bottom:7px" });
-      row.innerHTML = '<b style="font-size:13.5px">' + esc(u.name) + '</b><div dir=ltr style="color:#0F6E56;font-weight:700;font-size:12.5px">' + esc(u.phs) + '</div>' + (cand ? '<div class="mut" style="font-size:12.5px;margin-top:3px">المرشّح: <b>' + esc(cand.s.name) + '</b> — ' + esc(cand.sec.label) + (cand.shared ? ' • قرابة قوية' : ' • نفس العائلة') + '</div>' : '<div style="font-size:12.5px;margin-top:3px;color:#b0375e">لا مرشّح من نفس العائلة</div>');
+      var uid = (u.ids && u.ids.length) ? ' <span style="color:#7a8694">· هوية: ' + esc(u.ids[0]) + '</span>' : '';
+      row.innerHTML = '<b style="font-size:13.5px">' + esc(u.name) + '</b>' + uid + '<div dir=ltr style="color:#0F6E56;font-weight:700;font-size:12.5px">' + esc(u.phs) + '</div>' + (cand ? '<div class="mut" style="font-size:12.5px;margin-top:3px">المرشّح: <b>' + candDetail(cand) + '</b><br><span style="color:' + (cand.lvl >= 2 ? '#0F6E56' : '#9a6a00') + ';font-weight:700">' + (CAND_LABEL[cand.lvl] || '') + '</span></div>' : '<div style="font-size:12.5px;margin-top:3px;color:#b0375e">لا مرشّح من نفس العائلة</div>');
       var act = h("div", { class: "row", style: "gap:6px;margin-top:6px" });
       if (cand) act.appendChild(btn("طابِق", "sm pri", function(){ if (applyMatch(u, cand)){ toast("طُوبِق على " + cand.s.name); row.remove(); } }));
       act.appendChild(btn("تجاهل", "sm", function(){ u._done = true; row.remove(); }));
@@ -294,7 +303,7 @@
     });
     body.appendChild(wrap);
     modal("مطابقة الأرقام (" + arNum(list.length) + ")", body, [
-      { t: "✓ طابِق الكل (المرشّحون الأقوياء)", pri: true, fn: function(){ var n = 0; list.forEach(function(u){ if (u._done) return; var c = bestCandidate(u); if (c && c.shared > 0 && applyMatch(u, c)) n++; }); try { if (window.PHONEDIR && PHONEDIR.reset) PHONEDIR.reset(); } catch(e){} alert("طُوبِق " + arNum(n) + " رقماً على المرشّحين الأقوياء."); drawAdmin(); } },
+      { t: "✓ طابِق الكل (المؤكّدون فقط)", pri: true, fn: function(){ var n = 0; list.forEach(function(u){ if (u._done) return; var c = bestCandidate(u); if (c && c.lvl >= 2 && applyMatch(u, c)) n++; }); try { if (window.PHONEDIR && PHONEDIR.reset) PHONEDIR.reset(); } catch(e){} alert("طُوبِق " + arNum(n) + " رقماً على المرشّحين المؤكّدين (نفس الاسم/الهوية)."); drawAdmin(); } },
       { t: "إغلاق", fn: function(){ try { if (window.PHONEDIR && PHONEDIR.reset) PHONEDIR.reset(); } catch(e){} drawAdmin(); } }
     ]);
   }
@@ -330,10 +339,11 @@
           for (var i = 0; i < pr.length; i++){ var x = pr[i]; if ((sd && x.ids.indexOf(sd) > -1) || (snk && x.nk && x.nk === snk)){ hit = x; break; } }
           /* 2) الاعتماد الأساسي على الاسم: نفس العائلة + (الاسم المختصر داخل الكامل ولو كان مركّباً، أو تشارك كلمتين فأكثر) — دون اشتراط تطابق أول كلمة لمراعاة الأسماء المركّبة */
           if (!hit && stoks.length >= 2){ var sMean = meaningfulToks(stoks);
-            for (var j = 0; j < pr.length; j++){ var y = pr[j]; var yt = y.toks || []; if (yt.length < 2 || famUnit(yt) !== sfam) continue;
-              if (isSubseq(yt, stoks) || isSubseq(stoks, yt)){ hit = y; break; }
-              var ym = meaningfulToks(yt), sh = 0; sMean.forEach(function(tk){ if (ym.indexOf(tk) > -1) sh++; });
-              if (sh >= 2){ hit = y; break; }
+            for (var j = 0; j < pr.length; j++){ var y = pr[j]; var yt = y.toks || []; if (yt.length < 2 || !famEq(famUnit(yt), sfam)) continue;
+              var bothFirst = yt[0] && stoks[0];
+              if (bothFirst && !tokEq(yt[0], stoks[0])) continue;          /* اسمان أوّلان مختلفان (أخوان) ← ليس نفسه */
+              if (bothFirst && tokEq(yt[0], stoks[0])){ hit = y; break; }   /* نفس الاسم الأول + نفس العائلة */
+              if (tokEq(yt[1], stoks[1]) || isSubseq(yt, stoks) || isSubseq(stoks, yt) || sharedCount(sMean, meaningfulToks(yt)) >= 2){ hit = y; break; }
             } }
           if (hit){ try { MTAX.setFix(s.sid, s.name, hit.phs); np++; hit.matched = true; } catch(e){} }
         }); }); }
@@ -1384,7 +1394,27 @@
   function uniqNums(s){ var seen = {}, out = []; rawNums(s).forEach(function(n){ var d = phDigits(n); if (d && !seen[d]){ seen[d] = 1; out.push(n); } }); return out; }
   function phDispStr(s){ var u = uniqNums(s).map(phDisp); return u.length ? u.join(" / ") : "—"; }
   /* ===== الرقم الخاطئ (لكل رقم) ===== */
-  function nameToks(x){ return normAr(String(x || "")).replace(/["'\u2018\u2019\u201C\u201D\u00AB\u00BB`.,\u060C()\[\]{}\-_]/g, " ").split(/\s+/).filter(Boolean); }
+  /* موحّد الأسماء المركّبة:
+     - المجموعات بين علامتَي تنصيص «...» تُختصر إلى كلمتها الأولى (نجم الدين←نجم، محمد سعيد←محمد)
+     - «س الدين» و«بن/ابن» تُزال لاحقتها (نور الدين←نور)
+     - «عبد»+اسم إلهي يبدأ بـ«ال» (أو ربه) تُدمج كلمةً واحدة (عبد الرحمن=عبدالرحمن)، وإلا تبقى «عبد» مجرّدة
+     - «أبو»+التالي تُدمج (أبو خاطر←أبوخاطر) */
+  function nameToks(x){
+    var s = String(x == null ? "" : x);
+    s = s.replace(/[«"\u201C\u201D\u2018\u2019\u00AB\u00BB]([^«»"\u201C\u201D\u2018\u2019\u00AB\u00BB]*)[»"\u201C\u201D\u2018\u2019\u00AB\u00BB]/g, function(m, inner){ var w = clean(inner).split(/\s+/); return w[0] || ""; });
+    var raw = normAr(s).replace(/['`.,\u060C()\[\]{}\-_]/g, " ").split(/\s+/).filter(Boolean);
+    var out = [];
+    for (var i = 0; i < raw.length; i++){
+      var t = raw[i];
+      if (t === "الدين" || t === "دين" || t === "بن" || t === "ابن") continue;
+      if (t === "عبد"){ var nx = raw[i + 1]; if (nx && (nx === "ربه" || (nx.charAt(0) === "ا" && nx.charAt(1) === "ل"))){ out.push("عبد" + nx); i++; } else out.push("عبد"); continue; }
+      if (t === "ابو"){ var nx2 = raw[i + 1]; if (nx2){ out.push("ابو" + nx2); i++; } else out.push("ابو"); continue; }
+      out.push(t);
+    }
+    return out;
+  }
+  /* مطابقة وحدتَي اسم مع مراعاة «عبد» المجرّدة التي تقبل أي «عبدـ...» */
+  function tokEq(a, b){ if (a === b) return true; if (a === "عبد" && b.indexOf("عبد") === 0) return true; if (b === "عبد" && a.indexOf("عبد") === 0) return true; return false; }
   function studKey(s){ return (s.sid || "") + "|" + normAr(s.name); }
   function wrongMap(){ try { return JSON.parse(PREF.get("wrongPhones", "{}")); } catch(e){ return {}; } }
   function saveWrong(w){ PREF.set("wrongPhones", JSON.stringify(w)); }
@@ -1399,7 +1429,9 @@
   var CONN = {}; ["ابو", "ال", "بن", "ابن", "عبد"].forEach(function(w){ CONN[normAr(w)] = 1; });
   function famUnit(toks){ if (!toks.length) return ""; var i = toks.length - 1, fam = toks[i]; if (i > 0 && CONN[toks[i - 1]]) fam = toks[i - 1] + " " + fam; return fam; }
   function meaningfulToks(toks){ return toks.filter(function(t){ return !STOPW[t] && t.length > 1; }); }
-  function isSubseq(a, b){ var j = 0; for (var i = 0; i < b.length && j < a.length; i++){ if (b[i] === a[j]) j++; } return j === a.length; }
+  function isSubseq(a, b){ var j = 0; for (var i = 0; i < b.length && j < a.length; i++){ if (tokEq(b[i], a[j])) j++; } return j === a.length; }
+  function famEq(a, b){ return tokEq(a, b); }
+  function sharedCount(am, bm){ var n = 0; am.forEach(function(tk){ for (var k = 0; k < bm.length; k++){ if (tokEq(tk, bm[k])){ n++; break; } } }); return n; }
   function findRelatives(student){
     var toks = nameToks(student.name); if (toks.length < 2 || !MASTER) return [];
     var fam = famUnit(toks); if (!fam) return [];
