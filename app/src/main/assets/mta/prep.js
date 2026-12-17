@@ -30,6 +30,37 @@
   window.MTAX = window.MTAX || {};
   MTAX.VIEWPORT = '<meta name="viewport" content="width=device-width,initial-scale=1">';
   MTAX.renderImg = function(html, width){ return NET.call("htmlToImage", [html, width || 1200]).then(function(r){ return r && r.b64 ? r.b64 : null; }); };
+  /* كشف الصورة البيضاء (أحياناً تُلتقط الصفحة قبل اكتمال رسمها) */
+  function b64IsBlank(b64){
+    return new Promise(function(res){
+      try {
+        var img = new Image();
+        img.onload = function(){ try {
+          var c = document.createElement("canvas"); c.width = 28; c.height = 28;
+          var ctx = c.getContext("2d"); ctx.drawImage(img, 0, 0, 28, 28);
+          var d = ctx.getImageData(0, 0, 28, 28).data, dark = 0;
+          for (var p = 0; p < d.length; p += 4){ if ((d[p] + d[p + 1] + d[p + 2]) / 3 < 120) dark++; }
+          res(dark === 0);  /* لا توجد أي بكسلات داكنة = صفحة فارغة (الترويسة الداكنة مفقودة) */
+        } catch(e){ res(false); } };
+        img.onerror = function(){ res(false); };
+        img.src = "data:image/png;base64," + b64;
+      } catch(e){ res(false); }
+    });
+  }
+  function wait(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  /* إنشاء صورة مع إعادة المحاولة إن خرجت بيضاء */
+  MTAX.renderImgSafe = function(html, width){
+    function attempt(tries, delay){
+      return MTAX.renderImg(html, width).then(function(b64){
+        if (!b64) return tries > 0 ? wait(delay).then(function(){ return attempt(tries - 1, delay + 120); }) : b64;
+        return b64IsBlank(b64).then(function(blank){
+          if (!blank || tries <= 0) return b64;
+          return wait(delay).then(function(){ return attempt(tries - 1, delay + 120); });
+        });
+      });
+    }
+    return attempt(2, 140);
+  };
   /* نافذة اختيار حجم الدفعة */
   MTAX.batchSizeDialog = function(cb){
     var cur = +PREF.get("batchSize", 10);
@@ -57,7 +88,7 @@
     modal(opt.title || "إنشاء الصور", body, [{ t: "إغلاق", fn: function(){ stop = true; } }]);
     function renderOne(item){
       var html = opt.htmlOf(item), fn = opt.nameOf(item), ttl = opt.shareTitleOf ? opt.shareTitleOf(item) : fn;
-      return MTAX.renderImg(html, width).then(function(b64){
+      return MTAX.renderImgSafe(html, width).then(function(b64){
         var card = h("div", { style: "border:1px solid #eee;border-radius:12px;padding:8px;margin:6px 0;text-align:center" });
         if (b64){
           all.push({ fn: fn, b64: b64, title: ttl });
