@@ -1453,7 +1453,7 @@
       (sub ? '<div style="font-size:14px;opacity:.92;margin-top:6px">' + sub + '</div>' : '') +
       '<div style="height:4px;background:linear-gradient(90deg,' + t.gold + ',' + t.goldSoft + ',' + t.gold + ');margin-top:14px;border-radius:2px"></div></div>';
   }
-  function repFoot(t, mid){ return (mid ? '<div style="text-align:center;color:#8a949e;font-size:13px;padding:8px">' + esc(mid) + '</div>' : '') + '<div style="background:' + t.foot + ';color:#fff;text-align:center;padding:12px;font-size:12.5px">' + esc(schoolName() || "") + ' · ' + new Date().toLocaleDateString("ar") + '</div>'; }
+  function repFoot(t, mid){ return (mid ? '<div style="text-align:center;color:' + t.h1 + ';font-weight:700;font-size:13.5px;padding:10px 8px">' + esc(mid) + '</div>' : '') + '<div style="background:' + t.foot + ';color:#fff;text-align:center;padding:12px;font-size:12.5px">' + esc(schoolName() || "") + ' · ' + new Date().toLocaleDateString("ar") + '</div>'; }
   function repTiles(cells){ return '<table style="width:100%;border-collapse:separate;border-spacing:10px 0;margin-bottom:16px"><tr>' + cells.map(function(c){ return '<td width="' + Math.floor(100 / cells.length) + '%" style="background:' + c[2] + ';border-radius:14px;padding:14px 4px;text-align:center"><div style="font-size:25px;font-weight:800;color:' + c[3] + '">' + c[0] + '</div><div style="font-size:11.5px;color:#55616d">' + c[1] + '</div></td>'; }).join("") + '</tr></table>'; }
   function repCats(none, some, all, t){ function cell(n, l, bg){ return '<td width="33%" style="background:' + bg + ';border-radius:14px;padding:14px;color:#fff;text-align:center"><div style="font-size:24px;font-weight:800">' + arNum(n) + '</div><div style="font-size:11.5px;opacity:.95">' + l + '</div></td>'; } return '<table style="width:100%;border-collapse:separate;border-spacing:9px 0;margin-bottom:18px"><tr>' + cell(none, "لم يحاولوا", "#b0375e") + cell(some, "أتمّوا بعض", t.gold === "#94a3b8" ? "#8a94a3" : "#C9A24A") + cell(all, "أكملوا الجميع", "#0F6E56") + '</tr></table>'; }
   function missStr(s){ return (s.exStates || []).filter(function(e){ return e.state !== ST_DONE && e.state !== ST_NA; }).map(function(e){ return e.sub; }).join("، ") || "—"; }
@@ -1485,8 +1485,8 @@
   function segsSection(sec, t, hide){
     var st = stats(sec), rows = schoolRows(), rank = 0; for (var i = 0; i < rows.length; i++){ if (rows[i]["الشعبة"] === sec.label){ rank = i + 1; break; } }
     var none = sec.students.filter(function(s){ return s.status === "none"; }), some = sec.students.filter(function(s){ return s.status === "some"; });
-    var sj = teacherSubject(), mur = murabbiOf(sec) || "—", exl = (MASTER.months && MASTER.months.length > 1) ? (monLabel(activeMonth()) || "") : "";
-    var subLine = (sj ? 'مادة ' + esc(sj) + ' · ' : '') + (exl ? esc(exl) + ' · ' : '') + 'مربّي الشعبة: ' + esc(mur);
+    var mur = murabbiOf(sec) || "—", exl = (MASTER.months && MASTER.months.length > 1) ? (monLabel(activeMonth()) || "") : "";
+    var subLine = (exl ? esc(exl) + ' · ' : '') + 'مربّي الشعبة: ' + esc(mur);
     var top = '<div style="font-size:13.5px;color:#55616d;margin-bottom:10px">' + subLine + '</div>' +
       repTiles([[arNum(st.comp) + "٪", "الإكمال", "#E3F4EE", "#0F6E56"], [arNum(st.att) + "٪", "المحاولة", "#E7ECF5", "#1F3A63"], [rank ? arNum(rank) : "—", "الترتيب", "#F7EFD9", "#9c7a1e"], [arNum(sec.students.length), "الطلاب", "#EDEBFA", "#534AB7"]]) +
       repCats(none.length, some.length, sec.students.length - none.length - some.length, t);
