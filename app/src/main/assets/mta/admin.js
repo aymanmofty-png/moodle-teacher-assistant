@@ -193,7 +193,17 @@
     var sections = Object.keys(map).map(function(k){ var g = map[k]; return { secKey: normAr(g.grade) + "|" + normAr(g.section), canonKey: k, grade: g.grade, section: g.section, label: (g.grade + " " + g.section).trim(), students: g.students, subjects: g.subjects }; });
     return { sections: sections, examCols: exCols.map(function(cc){ return { name: cc.name, sub: cc.sub, month: cc.month }; }), months: fileMonths };
   }
-  /* دمج مراحل/شهور متعددة في كشف واحد — يجمع الشهور ولا يستبدلها */
+  /* هل الطالبان شخص واحد؟ الهوية قطعية، ثم الاسم مع مراعاة المركّب ورفض اختلاف الاسم الأول (الإخوة) */
+  function sameStudent(aT, aId, bT, bId){
+    if (aId && bId){ if (aId === bId) return true; return false; }   /* هويتان مختلفتان = طالبان مختلفان */
+    if (!aT.length || !bT.length) return false;
+    if (!famEq(famUnit(aT), famUnit(bT))) return false;
+    var bothFirst = aT[0] && bT[0];
+    if (bothFirst && !tokEq(aT[0], bT[0])) return false;
+    if (bothFirst && tokEq(aT[0], bT[0])) return true;
+    return tokEq(aT[1] || "", bT[1] || "") || isSubseq(aT, bT) || isSubseq(bT, aT) || sharedCount(meaningfulToks(aT), meaningfulToks(bT)) >= 2;
+  }
+  /* دمج شهور متعددة في كشف واحد — يطابق الطالب بالهوية/الاسم فلا يتكرّر، ولا يحذف أحداً */
   function mergeSections(newSecs, months){
     if (!MASTER || !MASTER.sections) MASTER = { at: Date.now(), file: "", sections: [], months: [] };
     if (!MASTER.months) MASTER.months = [];
@@ -201,20 +211,22 @@
     var byKey = {}; MASTER.sections.forEach(function(s){ byKey[s.canonKey || secCanon(s.grade, s.section)] = s; });
     newSecs.forEach(function(ns){
       var old = byKey[ns.canonKey];
-      if (old){
-        var oldBy = {}; (old.students || []).forEach(function(s){ oldBy[(s.sid || "") + "|" + normAr(s.name)] = s; });
-        ns.students.forEach(function(s){ var o = oldBy[(s.sid || "") + "|" + normAr(s.name)];
-          if (o){ if (o.phones && o.phones.length && (!s.phones || !s.phones.length)) s.phones = o.phones;
-            if (o.exByMonth){ for (var mm in o.exByMonth){ if (!s.exByMonth[mm]) s.exByMonth[mm] = o.exByMonth[mm]; } } }
-        });
-        /* طلاب موجودون في الشهر القديم فقط ولم يردوا في الجديد */
-        old.students.forEach(function(os){ var k = (os.sid || "") + "|" + normAr(os.name); if (!ns.students.some(function(s){ return (s.sid || "") + "|" + normAr(s.name) === k; })) ns.students.push(os); });
-      }
-      byKey[ns.canonKey] = ns;
+      if (!old){ byKey[ns.canonKey] = ns; return; }
+      var info = (old.students || []).map(function(s){ return { s: s, t: nameToks(s.name), id: digits(s.sid), used: false }; });
+      ns.students.forEach(function(s){
+        var nt = nameToks(s.name), nid = digits(s.sid), m = null;
+        for (var k = 0; k < info.length; k++){ if (info[k].used) continue; if (sameStudent(nt, nid, info[k].t, info[k].id)){ m = info[k]; break; } }
+        if (m){ m.used = true; var o = m.s;
+          if (!o.sid && s.sid) o.sid = s.sid;
+          o.exByMonth = o.exByMonth || {};
+          for (var mm in s.exByMonth){ o.exByMonth[mm] = s.exByMonth[mm]; }   /* يستبدل بيانات هذا الشهر */
+        } else { old.students.push(s); info.push({ s: s, t: nt, id: nid, used: true }); }
+      });
+      if (ns.subjects && ns.subjects.length) old.subjects = ns.subjects;
+      byKey[ns.canonKey] = old;
     });
     MASTER.sections = Object.keys(byKey).map(function(k){ return byKey[k]; });
     MASTER.at = Date.now(); MASTER.exact = true; MASTER.official = true;
-    try { dedupeStudents(); } catch(e){}
     applyMonth(); saveMaster(); pushSnapshot();
   }
   /* تجميع لكل مادة: مصفوفة الشعب × المواد + إجمالي المدرسة لكل مادة */
@@ -354,6 +366,8 @@
         if (!pr.length && !nm){ alert("لم أجد أرقاماً أو أسماء مربّين. في شاشة الربط اختر عمود «جوال الطالب» يدوياً."); return; }
         var msg = h("div", null, '<p style="line-height:1.9">تمّ الدمج:<br>• طابقتُ أرقام <b>' + arNum(np) + '</b> طالب على كشفك الرسمي.' + (unmatched > 0 ? '<br>• <b>' + arNum(unmatched) + '</b> رقم بلا مطابقة (هوية/اسم مختلف).' : '') + '<br>• <b>' + arNum(nm) + '</b> مربّي.<br><span class="mut">محفوظة دائماً وغير محتسبة اختباراً.</span></p>');
         var acts = [{ t: "حسناً", pri: true, fn: function(){ drawAdmin(); } }];
+        var noPh = studentsWithoutPhone().length;
+        if (noPh > 0) acts.unshift({ t: "📵 طلاب بلا أرقام (" + arNum(noPh) + ")", fn: function(){ noPhoneList(); } });
         if (unmatched > 0) acts.unshift({ t: "🔎 طابِق غير المطابقين (" + arNum(unmatched) + ")", fn: function(){ matchUnmatchedScreen(); } });
         modal("نتيجة الاستيراد", msg, acts);
         return;
@@ -432,8 +446,8 @@
     c.appendChild(btn("دخول", "pri wide", function(){ if (inp.value === pin){ adminUnlocked = true; drawAdmin(); } else toast("رمز خاطئ"); }));
     m.appendChild(c);
   }
-  var _autoDeduped = false;
-  function autoDedupe(){ if (_autoDeduped || !MASTER) return; _autoDeduped = true; try { dedupeStudents(); } catch(e){} }
+  /* الدمج التلقائي أُلغي نهائياً — الكشف الرسمي مرجع لا يُحذف منه أي طالب */
+  function autoDedupe(){ }
   function drawAdmin(){
     autoDedupe();
     $("ttl").textContent = "تقارير المدير";
@@ -1493,6 +1507,23 @@
     if (removed){ try { applyMonth(); } catch(e){} saveMaster(); }
     return removed;
   }
+  function studentsWithoutPhone(){ var out = []; (MASTER ? MASTER.sections : []).forEach(function(sec){ (sec.students || []).forEach(function(s){ if (!uniqNums(s).length) out.push({ s: s, sec: sec }); }); }); return out; }
+  function noPhoneList(){
+    if (!MASTER){ alert("لا كشوف."); return; }
+    var list = studentsWithoutPhone();
+    var body = h("div", null, '<p class="mut">' + (list.length ? arNum(list.length) + " طالباً بلا رقم مخزّن — أضف رقماً لكلٍّ:" : "كل الطلاب لهم أرقام 🎉") + '</p>');
+    var cur = null;
+    list.forEach(function(it){
+      if (it.sec !== cur){ cur = it.sec; body.appendChild(h("div", { style: "font-weight:800;margin:9px 0 3px;color:#1F3A63" }, it.sec.label)); }
+      var row = h("div", { style: "display:flex;gap:7px;align-items:center;margin:4px 0;border-bottom:1px solid #eef1f5;padding-bottom:6px" });
+      row.appendChild(h("div", { style: "flex:1;font-size:14px;font-weight:600" }, esc(it.s.name)));
+      var inp = h("input", { type: "tel", inputmode: "numeric", placeholder: "05xxxxxxxx", style: "width:135px;border:1px solid var(--line);border-radius:8px;padding:7px;direction:ltr" });
+      row.appendChild(inp);
+      row.appendChild(btn("حفظ", "sm pri", function(){ var v = String(inp.value || "").replace(/\s/g, ""); if (v.replace(/\D/g, "").length < 6){ toast("رقم غير صالح"); return; } try { MTAX.setFix(it.s.sid, it.s.name, v); } catch(e){} row.style.opacity = .5; inp.disabled = true; this.disabled = true; toast("حُفظ"); }));
+      body.appendChild(row);
+    });
+    modal("طلاب بلا أرقام (" + arNum(list.length) + ")", body, [{ t: "إغلاق", fn: function(){ drawAdmin(); } }]);
+  }
   function clearPhones(){ if (!confirm("تصفير كل أرقام الطلاب؟")) return; MTAX.phoneFix = {}; MTAX.savePhoneFix(); PREF.set("wrongPhones", "{}"); toast("صُفّرت الأرقام"); drawAdmin(); }
   function clearMurabbiAll(){ if (!confirm("تصفير المربّين وأرقامهم؟")) return; Object.keys(MURABBI).forEach(function(k){ delete MURABBI[k]; }); Object.keys(MURABBI_PH).forEach(function(k){ delete MURABBI_PH[k]; }); saveMurabbi(); saveMurabbiPh(); toast("صُفّر المربّون"); drawAdmin(); }
   function clearTeachersAll(){ if (!confirm("تصفير المعلمين وأكوادهم؟")) return; TEACHERS.length = 0; saveTeachers(); toast("صُفّر المعلمون"); drawAdmin(); }
@@ -1500,7 +1531,7 @@
   function resetAllData(){ if (!confirm("إعادة ضبط كامل: حذف الطلاب والأرقام والمربّين والمعلمين؟ (تبقى إعداداتك)")) return; MASTER = null; try { DB.set("statusMaster", null); } catch(e){} SNAPS.length = 0; saveSnaps(); MTAX.phoneFix = {}; MTAX.savePhoneFix(); PREF.set("wrongPhones", "{}"); Object.keys(MURABBI).forEach(function(k){ delete MURABBI[k]; }); Object.keys(MURABBI_PH).forEach(function(k){ delete MURABBI_PH[k]; }); saveMurabbi(); saveMurabbiPh(); TEACHERS.length = 0; saveTeachers(); toast("تمّت إعادة الضبط الكامل"); drawAdmin(); }
   function dataToolsMenu(){
     modal("البيانات والتصفير", h("div", null, '<p class="mut">تصفير قاعدة محدّدة أو الكل. إعداداتك (المدرسة/القوالب) تبقى.</p>'), [
-      { t: "إزالة تكرار الطلاب", pri: true, fn: function(){ var n = dedupeStudents(); alert(n ? ("أُزيل " + arNum(n) + " طالباً مكرّراً.") : "لا تكرار."); drawAdmin(); } },
+      { t: "📵 طلاب بلا أرقام" + (studentsWithoutPhone().length ? " (" + arNum(studentsWithoutPhone().length) + ")" : ""), pri: true, fn: noPhoneList },
       { t: "🔎 مطابقة أرقام لم تُطابَق" + (UNMATCHED.filter(function(u){ return !u._done; }).length ? " (" + arNum(UNMATCHED.filter(function(u){ return !u._done; }).length) + ")" : ""), fn: matchUnmatchedScreen },
       { t: "صفّر الهواتف", fn: clearPhones }, { t: "صفّر المربّين", fn: clearMurabbiAll },
       { t: "صفّر المعلمين", fn: clearTeachersAll }, { t: "صفّر الطلاب والاختبارات", fn: clearStudentsAll },
