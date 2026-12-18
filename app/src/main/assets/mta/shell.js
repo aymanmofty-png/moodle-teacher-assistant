@@ -53,8 +53,11 @@
     { id: "dash", t: "الرئيسية", i: "home" },
     { id: "repTab", t: "التقارير", i: "chart" },
     { id: "msgTab", t: "الرسائل", i: "msg" },
-    { id: "myschool", t: "مدرستي", i: "school" }
+    { id: "myschool", t: "مدرستي", i: "school" },
+    { id: "lessonsHub", t: "دروسي", i: "books", dev: true }
   ];
+  function isDev(){ return pget("isDev", "") === "1"; }
+  function rebuildNav(){ var n = document.getElementById("navBar"); if (n) n.remove(); buildNav(); updateNav(); }
   function buildNav(){
     if (document.getElementById("navBar")) return;
     var nav = document.createElement("div"); nav.id = "navBar";
@@ -66,13 +69,15 @@
     });
     document.body.appendChild(nav);
   }
-  var TABOF = { dash: "dash", repTab: "repTab", admin: "repTab", msgTab: "msgTab", excall: "msgTab", myschool: "myschool", classes: "myschool", studentdb: "myschool" };
+  var TABOF = { dash: "dash", repTab: "repTab", admin: "repTab", msgTab: "msgTab", excall: "msgTab", myschool: "myschool", classes: "myschool", studentdb: "myschool", lessonsHub: "lessonsHub", library: "lessonsHub", lesson: "lessonsHub", upload: "lessonsHub", scormEdit: "lessonsHub", pdfv: "lessonsHub", prep: "lessonsHub" };
+  var DEVTABS = { lessonsHub: 1 };
   function updateNav(){
     try { enhanceHeader(); } catch(e){}
     var nav = document.getElementById("navBar"); if (!nav) return;
     var cur = (window.CUR && window.CUR.s) || "";
     var active = TABOF[cur] || "";
-    [].forEach.call(nav.children, function(b){ b.classList.toggle("on", b.getAttribute("data-tab") === active); });
+    var dev = isDev();
+    [].forEach.call(nav.children, function(b){ var id = b.getAttribute("data-tab"); b.classList.toggle("on", id === active); if (DEVTABS[id]) b.style.display = dev ? "" : "none"; });
     nav.style.display = (activated() && role()) ? "flex" : "none";
     try { document.documentElement.setAttribute("data-role", role() || ""); } catch(e){}
   }
@@ -127,6 +132,63 @@
     if (role()) st2.appendChild(btn("تبديل الدور / تسجيل الخروج", "wide", function(){ pset("role", ""); pset("teacherSecs", "[]"); applyRoleAttr(); roleOverlay(); }));
     m.appendChild(st2);
   };
+  SCREENS.lessonsHub = function(){
+    if (!isDev()){ try { go("dash"); } catch(e){} return; }
+    $("ttl").textContent = "دروسي";
+    NAV = []; $("bBack").classList.add("hidden");
+    var m = $("main"); m.innerHTML = "";
+    m.appendChild(h("div", { class: "card" }, '<h2>دروسي</h2><p class="mut">مساحة تحضير الدروس الخاصة بك: إنشاء، بطاقات بالذكاء، خطة، سكورم، والكود الجاهز للنسخ. تعمل محليًّا على جهازك.</p>'));
+    var g = h("div", { class: "card" }, '<h2>وصول سريع</h2>');
+    var ti = h("div", { class: "tiles" });
+    ti.appendChild(tile("إنشاء درس جديد", "من ملف أو نصّ", "#0F6E56", function(){ go("upload"); }));
+    ti.appendChild(tile("مكتبتي والدروس", "ملفات ومصادر", "#534AB7", function(){ go("library"); }));
+    ti.appendChild(tile("درس من PDF (صفحات محدّدة)", "اختر صفحات الملف", "#8A4B12", function(){ pdfRangePicker(); }));
+    g.appendChild(ti); m.appendChild(g);
+    var LS = (typeof LESSONS !== "undefined" && LESSONS) ? LESSONS.slice().sort(function(a, b){ return (b.created || 0) - (a.created || 0); }) : [];
+    var lc = h("div", { class: "card" }, '<h2>دروسي المحفوظة (' + AR(LS.length) + ')</h2>');
+    if (!LS.length) lc.appendChild(h("p", { class: "mut" }, "لا دروس محفوظة بعد — ابدأ بإنشاء درس."));
+    LS.forEach(function(L){
+      var row = h("div", { style: "display:flex;gap:8px;align-items:center;border-bottom:1px solid #eef1f5;padding:8px 0" });
+      var ready = 0; try { ready = (typeof CARDS !== "undefined" ? CARDS : []).filter(function(d){ return L.cards && L.cards[d.k] && L.cards[d.k].data; }).length; } catch(e){}
+      row.appendChild(h("div", { style: "flex:1" }, '<div style="font-weight:700;font-size:14.5px">' + esc(L.name) + '</div><div class="mut" style="font-size:12px">' + AR(ready) + ' بطاقة جاهزة</div>'));
+      var open = h("button", { class: "btn sm pri" }, "فتح"); open.onclick = function(){ go("lesson", L.id); }; row.appendChild(open);
+      lc.appendChild(row);
+    });
+    m.appendChild(lc);
+  };
+  function pdfRangePicker(){
+    LIB.pick(function(item){
+      if (!/pdf/.test(item.mime || "")){ toast("اختر ملف PDF"); lessonFromLib(item); return; }
+      var body = h("div");
+      body.appendChild(h("p", { class: "mut" }, "حدّد نطاق الصفحات الذي سيُبنى منه الدرس (اتركه فارغاً لكل الملف)."));
+      var r = h("div", { style: "display:flex;gap:8px;align-items:center;justify-content:center;margin:8px 0" });
+      var f = h("input", { type: "number", min: "1", placeholder: "من", style: "width:90px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:8px;direction:ltr" });
+      var t = h("input", { type: "number", min: "1", placeholder: "إلى", style: "width:90px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:8px;direction:ltr" });
+      r.appendChild(h("span", null, "من")); r.appendChild(f); r.appendChild(h("span", null, "إلى")); r.appendChild(t);
+      body.appendChild(r);
+      modal("صفحات الدرس", body, [{ t: "أنشئ الدرس", pri: true, fn: function(){
+        var from = parseInt(f.value, 10) || 0, to = parseInt(t.value, 10) || 0;
+        lessonFromPdfRange(item, from, to); return true;
+      } }, { t: "إلغاء" }]);
+    });
+  }
+  function lessonFromPdfRange(item, from, to){
+    if (!(window.MTA && MTA.pdfLoad)){ toast("يُفتح الملف كاملاً هنا"); lessonFromLib(item); return; }
+    busy(true, "يجهّز الصفحات المحدّدة…");
+    var key = "rng_" + item.id;
+    BIG.get("lib_" + item.id).then(function(x){ return NET.call("pdfLoad", [key, x.b64]); }).then(function(r){
+      if (!r || r.error){ busy(false); alert("تعذّر فتح الملف: " + ((r && r.error) || "")); return; }
+      var n = r.pages, a = from > 0 ? Math.min(from, n) : 1, b = to > 0 ? Math.min(to, n) : n; if (b < a){ var tmp = a; a = b; b = tmp; }
+      var idxs = []; for (var i = a; i <= b; i++) idxs.push(i - 1);
+      Promise.all(idxs.map(function(i){ return NET.call("pdfPage", [key, i, 1600]).then(function(p){ return p && p.b64 ? p.b64 : null; }, function(){ return null; }); })).then(function(b64s){
+        busy(false);
+        var files = []; b64s.forEach(function(b64, i){ if (!b64) return; try { var bin = atob(b64), arr = new Uint8Array(bin.length); for (var j = 0; j < bin.length; j++) arr[j] = bin.charCodeAt(j); files.push(new File([arr], "صفحة_" + AR(a + i) + ".jpg", { type: "image/jpeg" })); } catch(e){} });
+        if (!files.length){ alert("تعذّر تجهيز الصفحات"); return; }
+        go("upload");
+        setTimeout(function(){ try { UP.files = files; UP.libId = null; } catch(e){} var fl = $("fList"); if (fl) fl.innerHTML = "صفحات " + AR(a) + "–" + AR(b) + " من: " + esc(item.name); toast("اضغط «اقرأ الملف واعرض البطاقات»"); }, 140);
+      });
+    }, function(e){ busy(false); alert(e.message); });
+  }
   SCREENS.repTab = function(){ if (role() === "teacher") go("myreport"); else go("admin"); };
   SCREENS.msgTab = function(){
     try { if (SCREENS.classes){ SCREENS.classes(); $("ttl").textContent = "الرسائل"; return; } } catch(e){}
@@ -237,7 +299,7 @@
       });
     };
     var dev = h("div", { style: "color:#3a4c48;font-size:12px;margin-top:26px" }, "أنا المطوّر");
-    dev.onclick = function(){ var k = prompt("مفتاح المطوّر:"); if (k && k === masterKey()){ ov.remove(); devScreen(); } };
+    dev.onclick = function(){ var k = prompt("مفتاح المطوّر:"); if (k && k === masterKey()){ pset("isDev", "1"); ov.remove(); devScreen(); } };
     ov.appendChild(dev);
     document.body.appendChild(ov);
   }
@@ -248,7 +310,8 @@
     hd.innerHTML = '<div style="font-size:18px;font-weight:800">شاشة المطوّر</div>';
     ov.appendChild(hd);
     ov.appendChild(btn("تفعيل هذا الجهاز الآن", "pri wide", function(){ pset("activated", "1"); pset("actChecked", String(Date.now())); ov.remove(); boot(); }));
-    ov.appendChild(btn("فتح الدروس والبطاقات (مطوّر)", "wide", function(){ ov.remove(); if (!activated()) pset("activated", "1"); buildNav(); try { go("home"); } catch(e){} }));
+    ov.appendChild(btn("فتح الدروس والبطاقات (مطوّر)", "wide", function(){ pset("isDev", "1"); ov.remove(); if (!activated()) pset("activated", "1"); try { rebuildNav(); } catch(e){} try { go(role() ? "lessonsHub" : "home"); } catch(e){} }));
+    ov.appendChild(btn(isDev() ? "إخفاء تبويب «دروسي»" : "إظهار تبويب «دروسي»", "wide", function(){ pset("isDev", isDev() ? "" : "1"); try { rebuildNav(); } catch(e){} ov.remove(); devScreen(); }));
     ov.appendChild(h("p", { class: "mut", style: "margin:12px 0 4px;color:#8FB9AE" }, "أكواد التفعيل (محلية — للمزامنة عبر الخادم ارفعها):"));
     var list = h("div", { style: "margin:8px 0" });
     function render(){ list.innerHTML = ""; var cs = actCodes();
