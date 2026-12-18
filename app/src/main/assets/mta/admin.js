@@ -13,7 +13,17 @@
   var MURABBI = DB.get("murabbiMap", {});
   var MURABBI_PH = DB.get("murabbiPhones", {});
   function saveMurabbiPh(){ try { DB.set("murabbiPhones", MURABBI_PH); } catch(e){} }
-  function saveMaster(){ try { sortSections(); } catch(e){} try { DB.set("statusMaster", MASTER); } catch(e){ alert("تعذّر الحفظ: المساحة ممتلئة."); } }
+  /* القائمة الكاملة للطلاب في الشعبة (كل الأشهر)؛ sec.students = طلاب الشهر المعروض فقط */
+  function fullStuds(sec){ return (sec && (sec.all || sec.students)) || []; }
+  function saveMaster(){
+    try {
+      var filt = [];
+      if (MASTER && MASTER.sections){ MASTER.sections.forEach(function(sec){ filt.push(sec.students); if (sec.all){ sec.students = sec.all; delete sec.all; } }); }
+      try { sortSections(); } catch(e){}
+      DB.set("statusMaster", MASTER);
+      if (MASTER && MASTER.sections){ MASTER.sections.forEach(function(sec, i){ sec.all = sec.students; sec.students = filt[i] || sec.students; }); }
+    } catch(e){ alert("تعذّر الحفظ: المساحة ممتلئة."); }
+  }
   function saveSnaps(){ try { DB.set("statusSnaps", SNAPS.slice(-24)); } catch(e){} }
   function saveMurabbi(){ try { DB.set("murabbiMap", MURABBI); } catch(e){} }
   function principal(){ return PREF.get("principal", ""); }
@@ -159,11 +169,17 @@
   /* تثبيت حقول الشهر النشط على كل طالب (ليبقى بقية الكود دون تغيير) */
   function applyMonth(){
     if (!MASTER || !MASTER.sections) return; var m = activeMonth();
-    MASTER.sections.forEach(function(sec){ (sec.students || []).forEach(function(s){
-      var e = s.exByMonth && s.exByMonth[m];
-      if (e){ s.exStates = e.states || []; s.exComp = e.comp || 0; s.exAtt = e.att || 0; s.exDen = e.den || 0; s.nex = (e.states || []).length; s.status = e.den ? (e.comp === e.den ? "all" : e.att === 0 ? "none" : "some") : "none"; }
-      else if (s.exByMonth){ s.exStates = []; s.exComp = 0; s.exAtt = 0; s.exDen = 0; s.nex = 0; s.status = "none"; }
-    }); });
+    var multi = MASTER.months && MASTER.months.length > 1;
+    MASTER.sections.forEach(function(sec){
+      if (!sec.all) sec.all = sec.students || [];            /* القائمة الكاملة المرجعية (كل الأشهر) */
+      sec.all.forEach(function(s){
+        var e = s.exByMonth && s.exByMonth[m];
+        if (e){ s.exStates = e.states || []; s.exComp = e.comp || 0; s.exAtt = e.att || 0; s.exDen = e.den || 0; s.nex = (e.states || []).length; s.status = e.den ? (e.comp === e.den ? "all" : e.att === 0 ? "none" : "some") : "none"; }
+        else { s.exStates = []; s.exComp = 0; s.exAtt = 0; s.exDen = 0; s.nex = 0; s.status = "none"; }
+      });
+      /* طلاب الشهر المعروض فقط: من ورد اسمه في كشف هذا الشهر (نقل/حذف/جدد = كل شهر بروستره) */
+      sec.students = multi ? sec.all.filter(function(s){ return s.exByMonth && s.exByMonth[m]; }) : sec.all.slice();
+    });
   }
   /* يستقبل نتيجة importMap، يكتشف أعمدة الاختبارات تلقائياً، ويبني الشعب */
   function parseAssessment(res){
@@ -211,8 +227,9 @@
     var byKey = {}; MASTER.sections.forEach(function(s){ byKey[s.canonKey || secCanon(s.grade, s.section)] = s; });
     newSecs.forEach(function(ns){
       var old = byKey[ns.canonKey];
-      if (!old){ byKey[ns.canonKey] = ns; return; }
-      var info = (old.students || []).map(function(s){ return { s: s, t: nameToks(s.name), id: digits(s.sid), used: false }; });
+      if (!old){ ns.all = ns.students.slice(); byKey[ns.canonKey] = ns; return; }
+      if (!old.all) old.all = old.students || [];
+      var info = old.all.map(function(s){ return { s: s, t: nameToks(s.name), id: digits(s.sid), used: false }; });
       ns.students.forEach(function(s){
         var nt = nameToks(s.name), nid = digits(s.sid), m = null;
         for (var k = 0; k < info.length; k++){ if (info[k].used) continue; if (sameStudent(nt, nid, info[k].t, info[k].id)){ m = info[k]; break; } }
@@ -220,8 +237,9 @@
           if (!o.sid && s.sid) o.sid = s.sid;
           o.exByMonth = o.exByMonth || {};
           for (var mm in s.exByMonth){ o.exByMonth[mm] = s.exByMonth[mm]; }   /* يستبدل بيانات هذا الشهر */
-        } else { old.students.push(s); info.push({ s: s, t: nt, id: nid, used: true }); }
+        } else { old.all.push(s); info.push({ s: s, t: nt, id: nid, used: true }); }
       });
+      old.students = old.all;
       if (ns.subjects && ns.subjects.length) old.subjects = ns.subjects;
       byKey[ns.canonKey] = old;
     });
@@ -267,7 +285,7 @@
   }
   function monLabel(m){ return PREF.get("monthLabel_" + m, MONTH_LABEL[m] || ("شهر " + m)); }
   function longPress(el, fn){ var t; el.addEventListener("touchstart", function(){ t = setTimeout(fn, 600); }, { passive: true }); el.addEventListener("touchend", function(){ clearTimeout(t); }); el.addEventListener("touchmove", function(){ clearTimeout(t); }); el.oncontextmenu = function(e){ e.preventDefault(); fn(); return false; }; }
-  function deleteMonth(m){ MASTER.sections.forEach(function(sec){ (sec.students || []).forEach(function(s){ if (s.exByMonth) delete s.exByMonth[m]; }); }); MASTER.months = (MASTER.months || []).filter(function(x){ return x !== m; }); AM_SEL = null; try { applyMonth(); } catch(e){} saveMaster(); toast("حُذف الاختبار"); drawAdmin(); }
+  function deleteMonth(m){ MASTER.sections.forEach(function(sec){ fullStuds(sec).forEach(function(s){ if (s.exByMonth) delete s.exByMonth[m]; }); if (sec.all) sec.all = sec.all.filter(function(s){ return s.exByMonth && Object.keys(s.exByMonth).length; }); }); MASTER.months = (MASTER.months || []).filter(function(x){ return x !== m; }); AM_SEL = null; try { applyMonth(); } catch(e){} saveMaster(); toast("حُذف الاختبار"); drawAdmin(); }
   function monthMenu(m){ modal(monLabel(m), h("div", null, '<p class="mut">ماذا تريد بهذا الاختبار؟</p>'), [
     { t: "إعادة التسمية", pri: true, fn: function(){ var nm = prompt("الاسم الجديد لهذا الاختبار:", monLabel(m)); if (nm != null){ PREF.set("monthLabel_" + m, nm.trim() || (MONTH_LABEL[m] || ("شهر " + m))); drawAdmin(); } } },
     { t: "حذف الاختبار (تبقى أسماء الطلاب)", fn: function(){ if (confirm("حذف «" + monLabel(m) + "» وكل نتائجه؟ (تبقى أسماء الطلاب وأرقامهم)")) deleteMonth(m); } },
@@ -282,7 +300,7 @@
   function bestCandidate(u){
     if (!MASTER) return null;
     var ut = u.toks || [], fam = famUnit(ut), um = meaningfulToks(ut), ids = u.ids || [], best = null, bestScore = -1;
-    MASTER.sections.forEach(function(sec){ sec.students.forEach(function(s){
+    MASTER.sections.forEach(function(sec){ fullStuds(sec).forEach(function(s){
       var st = nameToks(s.name); if (!famEq(famUnit(st), fam)) return;
       var idMatch = ids.length && digits(s.sid) && ids.indexOf(digits(s.sid)) > -1;
       var bothFirst = st[0] && ut[0], firstMatch = bothFirst && tokEq(st[0], ut[0]);
@@ -345,7 +363,7 @@
         }); });
         /* مطابقة على طلاب الكشف الرسمي أنفسهم (بأي معرّف أو بالاسم) لضمان الظهور */
         var np = 0, unmatched = 0;
-        if (MASTER && MASTER.sections){ MASTER.sections.forEach(function(sec){ sec.students.forEach(function(s){
+        if (MASTER && MASTER.sections){ MASTER.sections.forEach(function(sec){ fullStuds(sec).forEach(function(s){
           var sd = digits(s.sid), snk = nmKey(s.name), stoks = nameToks(s.name), sfam = famUnit(stoks), hit = null;
           /* 1) مطابقة بالمعرّف أو الاسم الكامل المطابق */
           for (var i = 0; i < pr.length; i++){ var x = pr[i]; if ((sd && x.ids.indexOf(sd) > -1) || (snk && x.nk && x.nk === snk)){ hit = x; break; } }
@@ -1450,7 +1468,7 @@
     var toks = nameToks(student.name); if (toks.length < 2 || !MASTER) return [];
     var fam = famUnit(toks); if (!fam) return [];
     var mine = meaningfulToks(toks).slice(1), out = [];
-    MASTER.sections.forEach(function(sec){ (sec.students || []).forEach(function(o){
+    MASTER.sections.forEach(function(sec){ fullStuds(sec).forEach(function(o){
       if (o === student || normAr(o.name) === normAr(student.name)) return;
       var ot = nameToks(o.name); if (famUnit(ot) !== fam) return;
       if (isSubseq(toks, ot) || isSubseq(ot, toks)) return;
