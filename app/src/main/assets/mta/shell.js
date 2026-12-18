@@ -263,10 +263,11 @@
     cr.oninput = function(){ pset("repCredit", cr.value); };
     c.appendChild(cr);
     m.appendChild(c);
-    var dc = h("div", { class: "card" });
-    var db = h("div", { style: "color:#8a93a0;font-size:13px;cursor:pointer;text-align:center;padding:4px" }, "شاشة المطوّر");
+    var dc = h("div", { class: "card" }, '<h2>🔧 المطوّر</h2>');
+    var db = h("button", { class: "btn wide", style: "background:#2C3E50;color:#fff;font-weight:700" }, "فتح شاشة المطوّر");
     db.onclick = function(){ var k = prompt("مفتاح المطوّر:"); if (k == null) return; if (k === masterKey()) devScreen(); else toast("مفتاح غير صحيح"); };
-    dc.appendChild(db); m.appendChild(dc);
+    dc.appendChild(db); dc.appendChild(h("p", { class: "mut", style: "font-size:12px;margin-top:6px" }, "خاص بك — يُطلب المفتاح. منها تُفعّل تبويب «دروسي» وتغيّر المفتاح."));
+    m.appendChild(dc);
   };
 
   /* ---------- بوابة التفعيل ---------- */
