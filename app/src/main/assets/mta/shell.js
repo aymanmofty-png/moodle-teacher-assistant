@@ -107,6 +107,7 @@
     var mgr = role() === "manager";
     var tt = role() === "teacher" ? "مرحباً، " + esc(pget("teacherName", "أستاذ")) : "لوحة إدارة المدرسة";
     m.appendChild(h("div", { class: "card" }, '<h2>' + tt + '</h2><p class="mut">أدواتك في الأسفل: التقارير · الرسائل · مدرستي.</p>'));
+    try { if (window.MTAX && MTAX.tasksCard) MTAX.tasksCard(m); } catch(e){}
     var sc = summaryCard(); if (sc) m.appendChild(sc);
     var g = h("div", { class: "card" }, '<h2>وصول سريع</h2>');
     var ti = h("div", { class: "tiles" });

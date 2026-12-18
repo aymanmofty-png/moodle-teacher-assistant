@@ -1910,7 +1910,7 @@
       g.appendChild(btn("تسجيل الخروج", "wide", function(){ if (!confirm("تسجيل الخروج من وضع المعلم؟")) return; PREF.set("role", "manager"); PREF.set("teacherSecs", "[]"); PREF.set("teacherName", ""); toast("خرجت"); go("home"); }));
     }
     m.appendChild(g);
-    var back = h("div", { class: "card" }); back.appendChild(btn("رجوع", "wide", function(){ go("home"); })); m.appendChild(back);
+    var back = h("div", { class: "card" }); back.appendChild(btn("رجوع", "wide", function(){ go("dash"); })); m.appendChild(back);
   };
 
   /* محرّر المعلمين: اسم + كود + جوال + الشعب المخصّصة */
@@ -2037,6 +2037,19 @@
   function taskCount(def){ return def.id === "mur" ? taskMurabbi().length : taskRecipients(def).length; }
   function pendingTasks(){ return TASK_DEFS.filter(function(d){ return taskCount(d) > 0; }); }
   function murMsg(sec, comp){ var t = msgTplText("murabbi"), V = { "{الشعبة}": sec.label || "", "{النسبة}": arNum(comp), "{المدرسة}": schoolName() || "" }; Object.keys(V).forEach(function(k){ t = t.split(k).join(V[k]); }); return t; }
+  /* بطاقة «مهام اليوم» تُدرَج أعلى الرئيسية (تُستدعى من shell.dash) */
+  MTAX.tasksCard = function(m){
+    try {
+      if (!MASTER || !m || m.querySelector("[data-tasks]")) return;
+      applyMonth();
+      var pend = pendingTasks().length;
+      var tcard = h("div", { class: "card", "data-tasks": "1", style: "cursor:pointer;display:flex;align-items:center;gap:10px;border-right:6px solid #1F3A63" });
+      tcard.appendChild(h("div", { style: "flex:1" }, '<div style="font-weight:800;font-size:17px">📋 مهام اليوم</div><div class="mut" style="font-size:13px">' + (pend ? "لديك " + arNum(pend) + " مهمة بانتظار موافقتك" : "لا مهام معلّقة ✓") + '</div>'));
+      if (pend) tcard.appendChild(h("div", { style: "min-width:30px;height:30px;border-radius:50%;background:#e2342f;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px" }, arNum(pend)));
+      tcard.onclick = function(){ go("tasks"); };
+      m.insertBefore(tcard, m.firstChild);
+    } catch(e){}
+  };
 
   SCREENS.tasks = function(){
     $("ttl").textContent = "مهام اليوم";
@@ -2052,7 +2065,7 @@
       c.onclick = function(){ go("taskview", def.id); };
       m.appendChild(c);
     });
-    var bk = h("div", { class: "card" }); bk.appendChild(btn("رجوع", "wide", function(){ go("home"); })); m.appendChild(bk);
+    var bk = h("div", { class: "card" }); bk.appendChild(btn("رجوع", "wide", function(){ go("dash"); })); m.appendChild(bk);
   };
 
   SCREENS.taskview = function(id){
@@ -2114,17 +2127,7 @@
   SCREENS.home = function(){
     _home();
     var m = $("main");
-    try {
-      if (MASTER && !m.querySelector("[data-tasks]")){
-        try { applyMonth(); } catch(e){}
-        var pend = pendingTasks().length;
-        var tcard = h("div", { class: "card", "data-tasks": "1", style: "cursor:pointer;display:flex;align-items:center;gap:10px;border-right:6px solid #1F3A63" });
-        tcard.appendChild(h("div", { style: "flex:1" }, '<div style="font-weight:800;font-size:17px">📋 مهام اليوم</div><div class="mut" style="font-size:13px">' + (pend ? "لديك " + arNum(pend) + " مهمة بانتظار موافقتك" : "لا مهام معلّقة ✓") + '</div>'));
-        if (pend) tcard.appendChild(h("div", { style: "min-width:30px;height:30px;border-radius:50%;background:#e2342f;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px" }, arNum(pend)));
-        tcard.onclick = function(){ go("tasks"); };
-        m.insertBefore(tcard, m.firstChild);
-      }
-    } catch(e){}
+    try { MTAX.tasksCard(m); } catch(e){}
     var card = Array.prototype.filter.call(m.querySelectorAll(".card"), function(x){ var hh = x.querySelector("h2"); return hh && /المتابعة والتحضير/.test(hh.textContent); })[0];
     var tilesHost = card && card.querySelector(".tiles");
     if (tilesHost && !tilesHost.querySelector("[data-admin]")){
