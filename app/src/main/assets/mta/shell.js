@@ -234,7 +234,7 @@
     var m = $("main");
     var c = h("div", { class: "card" }, '<h2>المدرسة والمخرجات</h2>');
     c.appendChild(h("div", { class: "lbl", style: "font-size:12px;color:#1F3A63;font-weight:700;margin:2px 0 6px" }, "اسم المدرسة (يظهر في الترويسة والمخرجات)"));
-    var sch = h("input", { value: pget("schoolName", ""), placeholder: "مثال: مدرسة الأقصى الابتدائية", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px" });
+    var sch = h("input", { value: pget("schoolName", ""), placeholder: "مثال: مدرسة العلوم", style: "width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px" });
     sch.oninput = function(){ pset("schoolName", sch.value.trim()); updateBrand(); };
     c.appendChild(sch);
     var subs = []; try { subs = (window.MTAX && MTAX.subjects && MTAX.subjects()) || []; } catch(e){}
@@ -263,11 +263,12 @@
     cr.oninput = function(){ pset("repCredit", cr.value); };
     c.appendChild(cr);
     m.appendChild(c);
-    var dc = h("div", { class: "card" }, '<h2>🔧 المطوّر</h2>');
-    var db = h("button", { class: "btn wide", style: "background:#2C3E50;color:#fff;font-weight:700" }, "فتح شاشة المطوّر");
-    db.onclick = function(){ var k = prompt("مفتاح المطوّر:"); if (k == null) return; if (k === masterKey()) devScreen(); else toast("مفتاح غير صحيح"); };
-    dc.appendChild(db); dc.appendChild(h("p", { class: "mut", style: "font-size:12px;margin-top:6px" }, "خاص بك — يُطلب المفتاح. منها تُفعّل تبويب «دروسي» وتغيّر المفتاح."));
-    m.appendChild(dc);
+    /* مدخل المطوّر: سطر عادي يفتح نافذة المفتاح فقط بعد ٦ ضغطات متتالية سريعة (إيماءة سرّية) */
+    var dc = h("div", { class: "card", style: "text-align:center" });
+    var ver = h("div", { style: "color:#aab2bd;font-size:12px;cursor:default;user-select:none;padding:4px" }, "رفيق المعلّم — إعداد المعلّم أيمن المفتي");
+    var taps = 0, lastTap = 0;
+    ver.onclick = function(){ var now = Date.now(); if (now - lastTap > 1500) taps = 0; lastTap = now; taps++; if (taps >= 6){ taps = 0; var k = prompt("مفتاح المطوّر:"); if (k == null) return; if (k === masterKey()) devScreen(); else toast("مفتاح غير صحيح"); } };
+    dc.appendChild(ver); m.appendChild(dc);
   };
 
   /* ---------- بوابة التفعيل ---------- */
