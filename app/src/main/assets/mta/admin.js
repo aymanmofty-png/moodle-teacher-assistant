@@ -1389,7 +1389,9 @@
     none: "عزيزي وليّ أمر الطالب {الاسم الأول} {العائلة}، نلاحظ أنه لم يبدأ الاختبارات بعد. نرجو حثّه على البدء. {المدرسة}",
     some: "عزيزي وليّ أمر الطالب {الاسم الأول} {العائلة}، بقيت عليه اختبارات: {الناقص}. نرجو تذكيره بإكمالها. {المدرسة}",
     all: "عزيزي وليّ أمر الطالب {الاسم الأول} {العائلة}، أتمّ جميع الاختبارات بنجاح. شكراً لمتابعتكم الطيّبة. {المدرسة}",
-    unified: "عزيزي وليّ أمر الطالب {الاسم الأول} {العائلة}، بدأ الاختبار الآن، نرجو حثّه على الحل قبل انتهاء الموعد. {المدرسة}"
+    unified: "عزيزي وليّ أمر الطالب {الاسم الأول} {العائلة}، بدأ الاختبار الآن، نرجو حثّه على الحل قبل انتهاء الموعد. {المدرسة}",
+    thanks: "عزيزي وليّ أمر الطالب {الاسم الأول} {العائلة}، نبارك له إتمام جميع الاختبارات بتفوّق 🌟 شكراً لمتابعتكم ودعمكم. {المدرسة}",
+    murabbi: "الأستاذ الفاضل مربّي شعبة {الشعبة}، نشكر جهودكم الطيّبة؛ فقد بلغت نسبة إكمال شعبتكم {النسبة}٪ 🌟 بارك الله فيكم. {المدرسة}"
   };
   var MSG_KINDS = [["unified", "موحّد للجميع"], ["none", "لم يحاول"], ["some", "أتمّوا بعض"], ["all", "أكمل"]];
   var MSG_VARS = ["{الاسم الأول}", "{العائلة}", "{الاسم الكامل}", "{الهوية}", "{اسم المستخدم}", "{كلمة المرور}", "{الناقص}", "{الشعبة}", "{المدرسة}", "{رابط الموديل}"];
@@ -1850,7 +1852,7 @@
   };
   /* إرسال واتساب تسلسلي: يفتح محادثة تلو الأخرى */
   function phoneList(s){ return phoneStr(s).split(/[\/،,]/).map(function(x){ return x.trim(); }).filter(function(x){ return x && x !== "—"; }); }
-  function bulkWa(students, sec, msgFn){
+  function bulkWa(students, sec, msgFn, onSent){
     var MF = msgFn || studentMsg;
     var queue = []; students.forEach(function(s){ phoneList(s).forEach(function(num){ queue.push({ s: s, num: num }); }); });
     if (!queue.length){ toast("لا أرقام"); return; }
@@ -1870,7 +1872,7 @@
       altB.textContent = "جرّب المقدمة الأخرى (+" + (MTAX.waPrefix() === "972" ? "970" : "972") + ")";
       nextB.textContent = i < queue.length ? "التالي ▶" : "اكتمل";
     }
-    nextB.onclick = function(){ if (i >= queue.length){ toast("انتهت القائمة"); return; } var cur = queue[i]; MTAX.waSend(cur.num, MF(sec, cur.s)); last = i; i++; label(); };
+    nextB.onclick = function(){ if (i >= queue.length){ toast("انتهت القائمة"); return; } var cur = queue[i]; MTAX.waSend(cur.num, MF(sec, cur.s)); if (onSent) try { onSent(cur.s); } catch(e){} last = i; i++; label(); };
     prevB.onclick = function(){ if (i > 0) i--; label(); };
     skipB.onclick = function(){ if (i < queue.length) i++; label(); };
     altB.onclick = function(){ var other = MTAX.waPrefix() === "972" ? "970" : "972"; MTAX.setWaPrefix(other); var j = last >= 0 ? last : i; var cur = queue[j]; if (cur) MTAX.waSend(cur.num, MF(sec, cur.s), other); label(); };
@@ -2011,10 +2013,118 @@
   /* =========================================================================
      ربط القائمة الرئيسية: زرّ «تقارير المدير»
      ========================================================================= */
+  /* ================= مهام اليوم ================= */
+  function taskDoneMap(){ try { return JSON.parse(PREF.get("taskDone", "{}")); } catch(e){ return {}; } }
+  function saveTaskDone(m){ PREF.set("taskDone", JSON.stringify(m)); }
+  function tKey(type, s){ return activeMonth() + "|" + type + "|" + studKey(s); }
+  function isDone(type, s){ return !!taskDoneMap()[tKey(type, s)]; }
+  function setDone(type, s, v){ var m = taskDoneMap(); if (v) m[tKey(type, s)] = 1; else delete m[tKey(type, s)]; saveTaskDone(m); }
+  function murKey(sec){ return activeMonth() + "|mur|" + ckOf(sec); }
+  function murThanked(sec){ return !!taskDoneMap()[murKey(sec)]; }
+  function setMurThanked(sec, v){ var m = taskDoneMap(); if (v) m[murKey(sec)] = 1; else delete m[murKey(sec)]; saveTaskDone(m); }
+  function murPhones(){ try { return JSON.parse(PREF.get("murPhones", "{}")); } catch(e){ return {}; } }
+  function murPhone(sec){ return murPhones()[ckOf(sec)] || ""; }
+  function setMurPhone(sec, v){ var m = murPhones(); if (v) m[ckOf(sec)] = v; else delete m[ckOf(sec)]; PREF.set("murPhones", JSON.stringify(m)); }
+  function taskScopeSections(){ if (!MASTER) return []; if (role() === "teacher"){ var mk = teacherSecKeys(); return MASTER.sections.filter(function(sec){ return mk.indexOf(ckOf(sec)) > -1; }); } return MASTER.sections; }
+  var TASK_DEFS = [
+    { id: "none", title: "مراسلة من لم يحاولوا", sub: "تذكير أولياء الأمور", tpl: "none", st: "none", color: "#b0375e" },
+    { id: "some", title: "مراسلة من أتمّوا بعض المواد", sub: "تذكير بالمواد المتبقّية", tpl: "some", st: "some", color: "#9a6a00" },
+    { id: "top", title: "شكر المتفوّقين", sub: "من أتمّوا جميع الاختبارات", tpl: "thanks", st: "all", color: "#0F6E56" },
+    { id: "mur", title: "شكر مربّي الشعب (٩٠٪+)", sub: "للشعب التي بلغت ٩٠٪ فأكثر", tpl: "murabbi", color: "#1F3A63" }
+  ];
+  function taskRecipients(def){ var out = []; taskScopeSections().forEach(function(sec){ (sec.students || []).forEach(function(s){ if (s.status === def.st && !isDone(def.id, s)) out.push({ s: s, sec: sec }); }); }); return out; }
+  function taskMurabbi(){ var out = []; taskScopeSections().forEach(function(sec){ var st = stats(sec); if (st.total && st.comp >= 90 && !murThanked(sec)) out.push({ sec: sec, comp: st.comp, mur: murabbiOf(sec) || "" }); }); return out; }
+  function taskCount(def){ return def.id === "mur" ? taskMurabbi().length : taskRecipients(def).length; }
+  function pendingTasks(){ return TASK_DEFS.filter(function(d){ return taskCount(d) > 0; }); }
+  function murMsg(sec, comp){ var t = msgTplText("murabbi"), V = { "{الشعبة}": sec.label || "", "{النسبة}": arNum(comp), "{المدرسة}": schoolName() || "" }; Object.keys(V).forEach(function(k){ t = t.split(k).join(V[k]); }); return t; }
+
+  SCREENS.tasks = function(){
+    $("ttl").textContent = "مهام اليوم";
+    var m = $("main"); m.innerHTML = "";
+    if (!MASTER){ m.appendChild(h("div", { class: "card" }, '<p class="mut">لا توجد كشوف بعد. ارفع كشف الموديل أولاً.</p>')); return; }
+    try { applyMonth(); } catch(e){}
+    m.appendChild(h("div", { class: "card" }, '<h2>مهام اليوم</h2><p class="mut">إجراءات جاهزة لشهر: <b>' + esc(activeMonthLabel()) + '</b> — افتح المهمة ووافق على الإرسال.</p>'));
+    TASK_DEFS.forEach(function(def){
+      var n = taskCount(def);
+      var c = h("div", { class: "card", style: "border-right:6px solid " + def.color + ";cursor:pointer;display:flex;align-items:center;gap:10px" });
+      c.appendChild(h("div", { style: "flex:1" }, '<div style="font-weight:800;font-size:16px">' + esc(def.title) + '</div><div class="mut" style="font-size:13px">' + esc(def.sub) + '</div>'));
+      c.appendChild(h("div", { style: "min-width:44px;height:44px;border-radius:50%;background:" + (n ? def.color : "#c9d2dc") + ";color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:17px" }, arNum(n)));
+      c.onclick = function(){ go("taskview", def.id); };
+      m.appendChild(c);
+    });
+    var bk = h("div", { class: "card" }); bk.appendChild(btn("رجوع", "wide", function(){ go("home"); })); m.appendChild(bk);
+  };
+
+  SCREENS.taskview = function(id){
+    var def = TASK_DEFS.filter(function(d){ return d.id === id; })[0]; if (!def){ go("tasks"); return; }
+    try { applyMonth(); } catch(e){}
+    $("ttl").textContent = def.title;
+    var m = $("main"); m.innerHTML = "";
+    if (def.id === "mur"){ murTaskView(m); return; }
+    var recips = taskRecipients(def);
+    var head = h("div", { class: "card" }, '<h2>' + esc(def.title) + '</h2><p class="mut">' + (recips.length ? arNum(recips.length) + " طالباً لم تُراسلهم بعد هذا الشهر." : "لا أحد متبقٍّ — أُنجزت 🎉") + '</p>');
+    m.appendChild(head);
+    var tc = h("div", { class: "card" }); tc.appendChild(h("div", { style: "font-weight:700;margin-bottom:5px" }, "نصّ الرسالة"));
+    var ta = h("textarea", { style: "width:100%;min-height:80px;border:1px solid var(--line);border-radius:10px;padding:9px;font:inherit", oninput: function(){ PREF.set("msgTpl_" + def.tpl, ta.value); } }); ta.value = msgTplText(def.tpl);
+    tc.appendChild(ta); tc.appendChild(h("div", { class: "mut", style: "font-size:11.5px;margin-top:4px" }, "متغيّرات: {الاسم الأول} {العائلة} {الناقص} {الشعبة} {المدرسة}"));
+    m.appendChild(tc);
+    if (recips.length){
+      var ac = h("div", { class: "card" });
+      ac.appendChild(pairBtnSafe("📲 واتساب تسلسلي (" + arNum(recips.length) + ")", "#0F6E56", function(){ recips.forEach(function(r){ r.s.__sec = r.sec; }); bulkWa(recips.map(function(r){ return r.s; }), recips[0].sec, function(sec, s){ return fillMsg(s.__sec || sec, s, msgTplText(def.tpl)); }, function(s){ setDone(def.id, s, true); }); }));
+      ac.appendChild(pairBtnSafe("✉ SMS تلقائي", "#8A4B12", function(){ recips.forEach(function(r){ r.s.__sec = r.sec; }); bulkSms(recips.map(function(r){ return r.s; }), recips[0].sec, function(sec, s){ return fillMsg(s.__sec || sec, s, msgTplText(def.tpl)); }); recips.forEach(function(r){ setDone(def.id, r.s, true); }); toast("عُلّموا: تم التواصل"); go("taskview", def.id); }));
+      ac.appendChild(btn("وضع تم التواصل مع الجميع", "wide", function(){ if (!confirm("تعليم كل هؤلاء كـ«تم التواصل» لهذا الشهر؟")) return; recips.forEach(function(r){ setDone(def.id, r.s, true); }); toast("حُدّثت المهمة"); go("taskview", def.id); }));
+      m.appendChild(ac);
+      var lc = h("div", { class: "card" }); lc.appendChild(h("div", { style: "font-weight:700;margin-bottom:5px" }, "القائمة"));
+      recips.forEach(function(r){
+        var ph = phoneStr(r.s), hasP = ph !== "—";
+        var row = h("div", { style: "display:flex;gap:7px;align-items:center;margin:4px 0;border-bottom:1px solid #eef1f5;padding-bottom:6px" });
+        row.appendChild(h("div", { style: "flex:1" }, '<div style="font-weight:600;font-size:14px">' + esc(r.s.name) + '</div><div style="font-size:12px;color:' + (hasP ? "#1669c0" : "#b0375e") + '" dir=ltr>' + (hasP ? esc(ph) : "بلا رقم") + '</div>'));
+        row.appendChild(btn("تم", "sm", function(){ setDone(def.id, r.s, true); row.style.opacity = .4; this.disabled = true; }));
+        lc.appendChild(row);
+      });
+      m.appendChild(lc);
+    }
+    var bk = h("div", { class: "card" }); bk.appendChild(btn("رجوع", "wide", function(){ go("tasks"); })); m.appendChild(bk);
+  };
+  function murTaskView(m){
+    var list = taskMurabbi();
+    m.appendChild(h("div", { class: "card" }, '<h2>شكر مربّي الشعب</h2><p class="mut">' + (list.length ? arNum(list.length) + " شعبة بلغت ٩٠٪ فأكثر." : "لا شعبة مؤهّلة الآن.") + '</p>'));
+    var tc = h("div", { class: "card" }); tc.appendChild(h("div", { style: "font-weight:700;margin-bottom:5px" }, "نصّ رسالة الشكر"));
+    var ta = h("textarea", { style: "width:100%;min-height:70px;border:1px solid var(--line);border-radius:10px;padding:9px;font:inherit", oninput: function(){ PREF.set("msgTpl_murabbi", ta.value); } }); ta.value = msgTplText("murabbi");
+    tc.appendChild(ta); tc.appendChild(h("div", { class: "mut", style: "font-size:11.5px;margin-top:4px" }, "متغيّرات: {الشعبة} {النسبة} {المدرسة}")); m.appendChild(tc);
+    list.forEach(function(it){
+      var card = h("div", { class: "card" });
+      card.appendChild(h("div", { style: "font-weight:800" }, it.sec.label + " — " + arNum(it.comp) + "٪" + (it.mur ? " · " + esc(it.mur) : "")));
+      var ph = murPhone(it.sec);
+      var inp = h("input", { type: "tel", inputmode: "numeric", placeholder: "جوال المربّي 05xxxxxxxx", style: "width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;direction:ltr;margin:6px 0" }); inp.value = ph;
+      inp.oninput = function(){ setMurPhone(it.sec, inp.value.replace(/\s/g, "")); };
+      card.appendChild(inp);
+      var row = h("div", { style: "display:flex;gap:7px" });
+      row.appendChild(pairBtnSafe("واتساب", "#0F6E56", function(){ var num = inp.value.replace(/\s/g, ""); if (num.replace(/\D/g, "").length < 6){ toast("أدخل جوال المربّي أولاً"); return; } MTAX.waSend(num, murMsg(it.sec, it.comp)); setMurThanked(it.sec, true); toast("فُتح واتساب — عُلّم كتم"); go("taskview", "mur"); }));
+      row.appendChild(btn("نسخ الرسالة", "sm", function(){ if (MTAX.copy(murMsg(it.sec, it.comp))) toast("نُسخت الرسالة"); }));
+      row.appendChild(btn("تم", "sm", function(){ setMurThanked(it.sec, true); toast("عُلّم"); go("taskview", "mur"); }));
+      card.appendChild(row); m.appendChild(card);
+    });
+    var bk = h("div", { class: "card" }); bk.appendChild(btn("رجوع", "wide", function(){ go("tasks"); })); m.appendChild(bk);
+  }
+  function pairBtnSafe(t, color, fn){ var b = h("button", { class: "btn wide", style: "background:" + color + ";color:#fff;margin-bottom:6px" }, t); b.onclick = fn; return b; }
+  function activeMonthLabel(){ try { return MONTH_LABEL[String(activeMonth())] || "الحالي"; } catch(e){ return "الحالي"; } }
+
   var _home = SCREENS.home;
   SCREENS.home = function(){
     _home();
     var m = $("main");
+    try {
+      if (MASTER && !m.querySelector("[data-tasks]")){
+        try { applyMonth(); } catch(e){}
+        var pend = pendingTasks().length;
+        var tcard = h("div", { class: "card", "data-tasks": "1", style: "cursor:pointer;display:flex;align-items:center;gap:10px;border-right:6px solid #1F3A63" });
+        tcard.appendChild(h("div", { style: "flex:1" }, '<div style="font-weight:800;font-size:17px">📋 مهام اليوم</div><div class="mut" style="font-size:13px">' + (pend ? "لديك " + arNum(pend) + " مهمة بانتظار موافقتك" : "لا مهام معلّقة ✓") + '</div>'));
+        if (pend) tcard.appendChild(h("div", { style: "min-width:30px;height:30px;border-radius:50%;background:#e2342f;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px" }, arNum(pend)));
+        tcard.onclick = function(){ go("tasks"); };
+        m.insertBefore(tcard, m.firstChild);
+      }
+    } catch(e){}
     var card = Array.prototype.filter.call(m.querySelectorAll(".card"), function(x){ var hh = x.querySelector("h2"); return hh && /المتابعة والتحضير/.test(hh.textContent); })[0];
     var tilesHost = card && card.querySelector(".tiles");
     if (tilesHost && !tilesHost.querySelector("[data-admin]")){
