@@ -263,6 +263,10 @@
     cr.oninput = function(){ pset("repCredit", cr.value); };
     c.appendChild(cr);
     m.appendChild(c);
+    var dc = h("div", { class: "card" });
+    var db = h("div", { style: "color:#8a93a0;font-size:13px;cursor:pointer;text-align:center;padding:4px" }, "شاشة المطوّر");
+    db.onclick = function(){ var k = prompt("مفتاح المطوّر:"); if (k == null) return; if (k === masterKey()) devScreen(); else toast("مفتاح غير صحيح"); };
+    dc.appendChild(db); m.appendChild(dc);
   };
 
   /* ---------- بوابة التفعيل ---------- */
