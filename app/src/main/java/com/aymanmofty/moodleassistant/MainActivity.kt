@@ -102,6 +102,7 @@ class MainActivity : AppCompatActivity() {
     private var browserWeb: WebView? = null
     private var unlockedUntil = 0L
     private var pendingOpen: String? = null
+    private var pendingFile: Pair<String, String>? = null
 
     private val smsReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -202,6 +203,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 view.evaluateJavascript(SHIM, null)
                 pendingOpen?.let { o -> pendingOpen = null; main.postDelayed({ web.evaluateJavascript("try{openFromNotif(" + JSONObject.quote(o) + ")}catch(e){try{go('moodle')}catch(x){}}", null) }, 1200) }
+                pendingFile?.let { f -> pendingFile = null; main.postDelayed({ fireSharedPdf(f) }, 1400) }
             }
         }
 
@@ -246,6 +248,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {}
 
         pendingOpen = intent?.getStringExtra("open")
+        incomingPdfUri(intent)?.let { u -> pendingFile = readPdf(u) }
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl(START_URL)
     }
@@ -253,6 +256,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra("open")?.let { o -> web.evaluateJavascript("try{openFromNotif(" + JSONObject.quote(o) + ")}catch(e){try{go('moodle')}catch(x){}}", null) }
+        incomingPdfUri(intent)?.let { u -> readPdf(u)?.let { f -> main.postDelayed({ fireSharedPdf(f) }, 300) } }
     }
 
     /* ===== متصفح داخلي للأنشطة (بجلسة دخول تلقائي) ===== */
@@ -337,6 +341,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toast(m: String) = runOnUiThread { Toast.makeText(this, m, Toast.LENGTH_LONG).show() }
+
+    /* ===== استقبال ملف PDF نزّله المستخدم بنفسه (فتح بواسطة/مشاركة) — لا يتّصل التطبيق بالموديل ===== */
+    private fun incomingPdfUri(i: Intent?): Uri? {
+        i ?: return null
+        return when (i.action) {
+            Intent.ACTION_VIEW -> i.data
+            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                                  else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> null
+        }
+    }
+    private fun readPdf(uri: Uri): Pair<String, String>? {
+        return try {
+            val mime = contentResolver.getType(uri) ?: ""
+            var name = "ملف.pdf"
+            try {
+                contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && c.moveToFirst()) c.getString(idx)?.let { if (it.isNotBlank()) name = it }
+                }
+            } catch (e: Exception) {}
+            if (!mime.contains("pdf") && !name.lowercase().endsWith(".pdf")) return null
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            if (bytes.isEmpty()) return null
+            if (bytes.size > 40_000_000) { toast("الملف كبير جداً"); return null }
+            if (!name.lowercase().endsWith(".pdf")) name += ".pdf"
+            Pair(name, Base64.encodeToString(bytes, Base64.NO_WRAP))
+        } catch (e: Exception) { null }
+    }
+    private fun fireSharedPdf(f: Pair<String, String>) {
+        web.evaluateJavascript("try{onSharedPdf(" + JSONObject.quote(f.first) + "," + JSONObject.quote(f.second) + ")}catch(e){}", null)
+    }
 
     private fun cb(id: String, json: String) = runOnUiThread {
         web.evaluateJavascript("window.MTA_CB&&window.MTA_CB(" + JSONObject.quote(id) + "," + json + ")", null)

@@ -156,22 +156,31 @@
     });
     m.appendChild(lc);
   };
-  function pdfRangePicker(){
-    LIB.pick(function(item){
-      if (!/pdf/.test(item.mime || "")){ toast("اختر ملف PDF"); lessonFromLib(item); return; }
-      var body = h("div");
-      body.appendChild(h("p", { class: "mut" }, "حدّد نطاق الصفحات الذي سيُبنى منه الدرس (اتركه فارغاً لكل الملف)."));
-      var r = h("div", { style: "display:flex;gap:8px;align-items:center;justify-content:center;margin:8px 0" });
-      var f = h("input", { type: "number", min: "1", placeholder: "من", style: "width:90px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:8px;direction:ltr" });
-      var t = h("input", { type: "number", min: "1", placeholder: "إلى", style: "width:90px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:8px;direction:ltr" });
-      r.appendChild(h("span", null, "من")); r.appendChild(f); r.appendChild(h("span", null, "إلى")); r.appendChild(t);
-      body.appendChild(r);
-      modal("صفحات الدرس", body, [{ t: "أنشئ الدرس", pri: true, fn: function(){
-        var from = parseInt(f.value, 10) || 0, to = parseInt(t.value, 10) || 0;
-        lessonFromPdfRange(item, from, to); return true;
-      } }, { t: "إلغاء" }]);
-    });
+  function pdfRangeFor(item){
+    if (!/pdf/.test(item.mime || "")){ toast("ملف غير PDF — يُفتح كاملاً"); lessonFromLib(item); return; }
+    var body = h("div");
+    body.appendChild(h("p", { class: "mut" }, "ملف: " + esc(item.name) + "\nحدّد نطاق الصفحات الذي سيُبنى منه الدرس (اتركه فارغاً لكل الملف)."));
+    var r = h("div", { style: "display:flex;gap:8px;align-items:center;justify-content:center;margin:8px 0" });
+    var f = h("input", { type: "number", min: "1", placeholder: "من", style: "width:90px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:8px;direction:ltr" });
+    var t = h("input", { type: "number", min: "1", placeholder: "إلى", style: "width:90px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:8px;direction:ltr" });
+    r.appendChild(h("span", null, "من")); r.appendChild(f); r.appendChild(h("span", null, "إلى")); r.appendChild(t);
+    body.appendChild(r);
+    modal("صفحات الدرس", body, [{ t: "أنشئ الدرس", pri: true, fn: function(){
+      var from = parseInt(f.value, 10) || 0, to = parseInt(t.value, 10) || 0;
+      lessonFromPdfRange(item, from, to); return true;
+    } }, { t: "الملف كامل", fn: function(){ lessonFromLib(item); return true; } }, { t: "إلغاء" }]);
   }
+  function pdfRangePicker(){ LIB.pick(pdfRangeFor); }
+  /* استقبال ملف PDF نزّله المستخدم بنفسه من الموديل (عبر فتح بواسطة/مشاركة) — لا يتّصل التطبيق بالموديل */
+  window.onSharedPdf = function(name, b64){
+    if (!b64){ return; }
+    try { busy(true, "يستقبل الملف…"); } catch(e){}
+    LIB.add(name || "ملف.pdf", "application/pdf", b64, { course: "من الموديل (يدوي)" }).then(function(it){
+      try { busy(false); } catch(e){}
+      if (isDev()){ try { go("lessonsHub"); } catch(e){} setTimeout(function(){ try { pdfRangeFor(it); } catch(e){} }, 240); }
+      else { try { toast("أُضيف إلى المكتبة: " + (name || "ملف")); go("library"); } catch(e){} }
+    }, function(){ try { busy(false); } catch(e){} try { alert("تعذّر استقبال الملف"); } catch(e){} });
+  };
   function lessonFromPdfRange(item, from, to){
     if (!(window.MTA && MTA.pdfLoad)){ toast("يُفتح الملف كاملاً هنا"); lessonFromLib(item); return; }
     busy(true, "يجهّز الصفحات المحدّدة…");
